@@ -118,6 +118,8 @@ namespace Greg.Xrm.Command.Commands.Solution
 					AddRequiredComponents = command.AddRequiredComponents,
 					DoNotIncludeSubcomponents = !command.IncludeSubcomponents
 				};
+				if (command.Shell)
+					request.IncludedComponentSettingsValues = [];
 
 				await crm.ExecuteAsync(request, cancellationToken);
 				output.WriteLine("Done", ConsoleColor.Green);
