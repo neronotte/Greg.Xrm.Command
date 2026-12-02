@@ -5,7 +5,7 @@ using Greg.Xrm.Command.Services;
 namespace Greg.Xrm.Command.Commands.Solution
 {
 	[Command("solution", "component", "add", HelpText = "Adds a solution component to an unmanaged solution.")]
-	public class ComponentAddCommand : ICanProvideUsageExample
+	public class ComponentAddCommand : ICanProvideUsageExample, IValidatableObject
 	{
 		[Option("componentType", "t", Order = 1, HelpText = "Specifies the type of the component. You can specify the solution component type name (e.g. Entity, Site) or number (e.g. 1, 10403)")]
 		[Required]
@@ -24,7 +24,16 @@ namespace Greg.Xrm.Command.Commands.Solution
 		[Option("includeSubcomponents", "is", Order = 5, HelpText = "To be specified only if `componentType` is `Entity`. Indicates whether the subcomponents should be included.", DefaultValue = false)]
 		public bool IncludeSubcomponents { get; set; } = false;
 
+		[Option("shell", Order = 6, HelpText = "Add only the table shell, without metadata, subcomponents, or required components. Only valid for Entity.", DefaultValue = false)]
+		public bool Shell { get; set; }
 
+		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+		{
+			if (Shell && ComponentType != ComponentType.Entity)
+				yield return new ValidationResult("--shell is only valid for component type Entity.", [nameof(Shell), nameof(ComponentType)]);
+			if (Shell && (IncludeSubcomponents || AddRequiredComponents))
+				yield return new ValidationResult("--shell cannot be combined with --includeSubcomponents or --addRequiredComponents.", [nameof(Shell), nameof(IncludeSubcomponents), nameof(AddRequiredComponents)]);
+		}
 
 
 		public void WriteUsageExamples(MarkdownWriter writer)
@@ -32,6 +41,9 @@ namespace Greg.Xrm.Command.Commands.Solution
 			writer.WriteParagraph("This command can be used to add a component to an unmanaged solution. For example:");
 
 			writer.WriteCodeBlock("pacx solution component add --componentType Entity --componentId <entity-id> --solution <solution-name>");
+
+			writer.WriteParagraph("Add only the table shell without metadata:");
+			writer.WriteCodeBlock("pacx solution component add --componentType Entity --componentId <entity-id> --solution <solution-name> --shell");
 
 			writer.WriteParagraph("This is the list of the (currently known) component types that can be used with this command:");
 
