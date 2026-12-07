@@ -1,0 +1,140 @@
+using Greg.Xrm.Command.Model;
+using Microsoft.PowerPlatform.Dataverse.Client;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+
+namespace Greg.Xrm.Command.Commands.EnvironmentVariable
+{
+	[TestClass]
+	public class EnvironmentVariableRepositoryTest
+	{
+		[TestMethod]
+		public async Task GetDefinitionsAsync_FiltersBySolutionAndMapsDefinitions()
+		{
+			var solutionId = Guid.NewGuid();
+			QueryExpression? capturedQuery = null;
+			var entity = new Entity(EnvironmentVariableDefinition.LogicalName)
+			{
+				Id = Guid.NewGuid(),
+				["schemaname"] = "ava_Variable",
+				["displayname"] = "Variable",
+				["type"] = new OptionSetValue(100000003),
+				["isrequired"] = true
+			};
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+				.Callback<QueryBase>(query => capturedQuery = (QueryExpression)query)
+				.ReturnsAsync(new EntityCollection([entity]));
+
+			var repository = new EnvironmentVariableRepository();
+			var result = await repository.GetDefinitionsAsync(crm.Object, solutionId);
+
+			Assert.AreEqual(1, result.Count);
+			Assert.AreEqual("ava_Variable", result[0].schemaname);
+			Assert.AreEqual("Variable", result[0].displayname);
+			Assert.AreEqual(100000003, result[0].type.Value);
+			Assert.IsTrue(result[0].isrequired);
+			Assert.IsNotNull(capturedQuery);
+			Assert.AreEqual("solutioncomponent", capturedQuery.LinkEntities.Single().LinkToEntityName);
+			Assert.IsTrue(capturedQuery.LinkEntities.Single().LinkCriteria.Conditions.Any(condition => condition.AttributeName == "solutionid" && Equals(condition.Values[0], solutionId)));
+		}
+
+		[TestMethod]
+		public async Task CreateDefinitionAsyncWritesDefinitionFields()
+		{
+			Entity? capturedEntity = null;
+			var expectedId = Guid.NewGuid();
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.CreateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()))
+				.Callback<Entity, CancellationToken>((entity, _) => capturedEntity = entity)
+				.ReturnsAsync(expectedId);
+
+			var repository = new EnvironmentVariableRepository();
+			var result = await repository.CreateDefinitionAsync(crm.Object, "ava_Variable", "Variable", "Description", 100000003, "{}", true, CancellationToken.None);
+
+			Assert.AreEqual(expectedId, result);
+			Assert.IsNotNull(capturedEntity);
+			Assert.AreEqual("ava_Variable", capturedEntity["schemaname"]);
+			Assert.AreEqual("Variable", capturedEntity["displayname"]);
+			Assert.AreEqual("Description", capturedEntity["description"]);
+			Assert.AreEqual(100000003, ((OptionSetValue)capturedEntity["type"]).Value);
+			Assert.AreEqual("{}", capturedEntity["defaultvalue"]);
+			Assert.AreEqual(true, capturedEntity["isrequired"]);
+		}
+
+		[TestMethod]
+		public async Task SetValueAsyncCreatesValueWhenNoneExists()
+		{
+			var definitionId = Guid.NewGuid();
+			var expectedId = Guid.NewGuid();
+			Entity? capturedEntity = null;
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+				.ReturnsAsync(new EntityCollection());
+			crm.Setup(service => service.CreateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()))
+				.Callback<Entity, CancellationToken>((entity, _) => capturedEntity = entity)
+				.ReturnsAsync(expectedId);
+
+			var repository = new EnvironmentVariableRepository();
+			var result = await repository.SetValueAsync(crm.Object, definitionId, "new value", CancellationToken.None);
+
+			Assert.AreEqual(expectedId, result);
+			Assert.IsNotNull(capturedEntity);
+			Assert.AreEqual(EnvironmentVariableValue.LogicalName, capturedEntity.LogicalName);
+			Assert.AreEqual("new value", capturedEntity["value"]);
+			Assert.AreEqual(definitionId, ((EntityReference)capturedEntity["environmentvariabledefinitionid"]).Id);
+		}
+
+		[TestMethod]
+		public async Task SetValueAsyncUpdatesExistingValue()
+		{
+			var valueId = Guid.NewGuid();
+			var definitionId = Guid.NewGuid();
+			Entity? capturedEntity = null;
+			var existingValue = new Entity(EnvironmentVariableValue.LogicalName)
+			{
+				Id = valueId,
+				["value"] = "old value",
+				["environmentvariabledefinitionid"] = new EntityReference(EnvironmentVariableDefinition.LogicalName, definitionId)
+			};
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+				.ReturnsAsync(new EntityCollection([existingValue]));
+			crm.Setup(service => service.UpdateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()))
+				.Callback<Entity, CancellationToken>((entity, _) => capturedEntity = entity)
+				.Returns(Task.CompletedTask);
+
+			var repository = new EnvironmentVariableRepository();
+			var result = await repository.SetValueAsync(crm.Object, definitionId, "updated", CancellationToken.None);
+
+			Assert.AreEqual(valueId, result);
+			Assert.IsNotNull(capturedEntity);
+			Assert.AreEqual(valueId, capturedEntity.Id);
+			Assert.AreEqual("updated", capturedEntity["value"]);
+		}
+
+		[TestMethod]
+		public async Task ClearValueAsyncDeletesExistingCurrentValue()
+		{
+			var valueId = Guid.NewGuid();
+			var definitionId = Guid.NewGuid();
+			var existingValue = new Entity(EnvironmentVariableValue.LogicalName)
+			{
+				Id = valueId,
+				["value"] = "current",
+				["environmentvariabledefinitionid"] = new EntityReference(EnvironmentVariableDefinition.LogicalName, definitionId)
+			};
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+				.ReturnsAsync(new EntityCollection([existingValue]));
+			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()))
+				.Returns(Task.CompletedTask);
+
+			var repository = new EnvironmentVariableRepository();
+			var result = await repository.ClearValueAsync(crm.Object, definitionId, CancellationToken.None);
+
+			Assert.IsTrue(result);
+			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()), Times.Once);
+		}
+	}
+}
