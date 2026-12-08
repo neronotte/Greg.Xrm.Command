@@ -14,7 +14,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				.Setup(repository => repository.GetDefinitionBySchemaNameAsync(OrganizationServiceMock.Object, definition.schemaname))
 				.ReturnsAsync(definition);
 			EnvironmentVariableRepositoryMock
-				.Setup(repository => repository.SetValueAsync(OrganizationServiceMock.Object, definition.Id, "current", It.IsAny<CancellationToken>()))
+				.Setup(repository => repository.SetValueAsync(OrganizationServiceMock.Object, definition.Id, definition.schemaname, "current", It.IsAny<CancellationToken>()))
 				.ReturnsAsync(valueId);
 
 			var executor = new ValueSetCommandExecutor(Output, OrganizationServiceRepositoryMock.Object, SolutionRepositoryMock.Object, EnvironmentVariableRepositoryMock.Object);
@@ -36,7 +36,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var result = await executor.ExecuteAsync(new ValueSetCommand { SchemaName = "missing", Value = "value" }, CancellationToken.None);
 
 			Assert.IsFalse(result.IsSuccess);
-			EnvironmentVariableRepositoryMock.Verify(repository => repository.SetValueAsync(It.IsAny<Microsoft.PowerPlatform.Dataverse.Client.IOrganizationServiceAsync2>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+			EnvironmentVariableRepositoryMock.Verify(repository => repository.SetValueAsync(It.IsAny<Microsoft.PowerPlatform.Dataverse.Client.IOrganizationServiceAsync2>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 		}
 	}
 }

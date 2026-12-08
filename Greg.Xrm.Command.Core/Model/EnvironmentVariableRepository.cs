@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -98,13 +100,14 @@ namespace Greg.Xrm.Command.Model
 			return entity == null ? null : new EnvironmentVariableValue(entity);
 		}
 
-		public async Task<Guid> SetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string value, CancellationToken cancellationToken)
+		public async Task<Guid> SetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string schemaName, string value, CancellationToken cancellationToken)
 		{
 			var existing = await GetValueAsync(crm, definitionId);
 			if (existing == null)
 			{
-				var entity = new Entity(EnvironmentVariableValue.LogicalName, definitionId)
+				var entity = new Entity(EnvironmentVariableValue.LogicalName, CreateValueId(definitionId))
 				{
+					["schemaname"] = schemaName,
 					["value"] = value,
 					["environmentvariabledefinitionid"] = new EntityReference(EnvironmentVariableDefinition.LogicalName, definitionId)
 				};
@@ -118,6 +121,20 @@ namespace Greg.Xrm.Command.Model
 			};
 			await crm.UpdateAsync(update, cancellationToken);
 			return existing.Id;
+		}
+
+		private static Guid CreateValueId(Guid definitionId)
+		{
+			var identity = Encoding.UTF8.GetBytes($"Greg.Xrm.Command.EnvironmentVariableValue:{definitionId:D}");
+			var hash = SHA256.HashData(identity);
+			var valueId = new Guid(hash.AsSpan(0, 16));
+			if (valueId == definitionId)
+			{
+				hash[0] ^= 1;
+				valueId = new Guid(hash.AsSpan(0, 16));
+			}
+
+			return valueId;
 		}
 
 		public async Task<bool> ClearValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken)

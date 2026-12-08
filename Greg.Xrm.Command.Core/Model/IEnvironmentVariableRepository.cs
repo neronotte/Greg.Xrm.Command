@@ -10,7 +10,7 @@ namespace Greg.Xrm.Command.Model
 		Task UpdateDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string? displayName, string? description, string? defaultValue, bool? isRequired, CancellationToken cancellationToken);
 		Task DeleteDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken);
 		Task<EnvironmentVariableValue?> GetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId);
-		Task<Guid> SetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string value, CancellationToken cancellationToken);
+		Task<Guid> SetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string schemaName, string value, CancellationToken cancellationToken);
 		Task<bool> ClearValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken);
 		Task<int?> GetOrganizationLanguageCodeAsync(IOrganizationServiceAsync2 crm, CancellationToken cancellationToken);
 	}
