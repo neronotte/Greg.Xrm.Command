@@ -24,23 +24,26 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				if (definition == null) return CommandResult.Fail($"Environment variable '{command.SchemaName}' was not found.");
 
 				object payload;
-				if (command.Format == SettingsJsonFormat.Deployment)
+				switch (command.Format)
 				{
-					payload = new DeploymentSettingsEntry(definition.schemaname, command.Value ?? string.Empty);
-				}
-				else
-				{
-					var languageCode = await EnvironmentVariableRepository.GetOrganizationLanguageCodeAsync(crm, cancellationToken);
-					var localizedName = languageCode.HasValue
-						? new Dictionary<string, string> { [languageCode.Value.ToString(CultureInfo.InvariantCulture)] = definition.displayname }
-						: new Dictionary<string, string>();
-					payload = new PacSettingsEntry(
-						definition.schemaname,
-						command.Value ?? string.Empty,
-						definition.defaultvalue,
-						new PacSettingsName(definition.displayname, localizedName),
-						definition.type?.Value ?? 100000000,
-						definition.isrequired);
+					case SettingsJsonFormat.Deployment:
+						payload = new DeploymentSettingsEntry(definition.schemaname, command.Value ?? string.Empty);
+						break;
+					case SettingsJsonFormat.Pac:
+						var languageCode = await EnvironmentVariableRepository.GetOrganizationLanguageCodeAsync(crm, cancellationToken);
+						var localizedName = languageCode.HasValue
+							? new Dictionary<string, string> { [languageCode.Value.ToString(CultureInfo.InvariantCulture)] = definition.displayname }
+							: new Dictionary<string, string>();
+						payload = new PacSettingsEntry(
+							definition.schemaname,
+							command.Value ?? string.Empty,
+							definition.defaultvalue,
+							new PacSettingsName(definition.displayname, localizedName),
+							definition.type?.Value ?? 100000000,
+							definition.isrequired);
+						break;
+					default:
+						return CommandResult.Fail($"Unsupported settings JSON format '{(int)command.Format}'.");
 				}
 
 				Output.WriteRawLine(JsonConvert.SerializeObject(payload, Formatting.Indented));

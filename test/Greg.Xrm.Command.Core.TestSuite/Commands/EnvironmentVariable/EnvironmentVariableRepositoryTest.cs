@@ -71,16 +71,28 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 		public async Task CreateDefinitionAsyncWritesDefinitionFields()
 		{
 			Entity? capturedEntity = null;
+			CreateRequest? capturedRequest = null;
 			var expectedId = Guid.NewGuid();
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.CreateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()))
-				.Callback<Entity, CancellationToken>((entity, _) => capturedEntity = entity)
-				.ReturnsAsync(expectedId);
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
+				.Callback<OrganizationRequest, CancellationToken>((request, _) =>
+				{
+					capturedRequest = (CreateRequest)request;
+					capturedEntity = capturedRequest.Target;
+				})
+				.ReturnsAsync(() =>
+				{
+					var response = new CreateResponse();
+					response.Results["id"] = expectedId;
+					return response;
+				});
 
 			var repository = new EnvironmentVariableRepository();
-			var result = await repository.CreateDefinitionAsync(crm.Object, "ava_Variable", "Variable", "Description", 100000003, "{}", true, CancellationToken.None);
+			var result = await repository.CreateDefinitionAsync(crm.Object, "ava_Variable", "Variable", "Description", 100000003, "{}", true, "TestSolution", CancellationToken.None);
 
 			Assert.AreEqual(expectedId, result);
+			Assert.IsNotNull(capturedRequest);
+			Assert.AreEqual("TestSolution", capturedRequest.Parameters["SolutionUniqueName"]);
 			Assert.IsNotNull(capturedEntity);
 			Assert.AreEqual("ava_Variable", capturedEntity["schemaname"]);
 			Assert.AreEqual("Variable", capturedEntity["displayname"]);
@@ -91,12 +103,49 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 		}
 
 		[TestMethod]
+		public async Task UpdateDefinitionAsyncAssociatesUpdateWithSolutionInSameRequest()
+		{
+			UpdateRequest? capturedRequest = null;
+			var definitionId = Guid.NewGuid();
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
+				.Callback<OrganizationRequest, CancellationToken>((request, _) => capturedRequest = (UpdateRequest)request)
+				.ReturnsAsync(new UpdateResponse());
+
+			await new EnvironmentVariableRepository().UpdateDefinitionAsync(
+				crm.Object, definitionId, "Updated", null, null, null, "TestSolution", CancellationToken.None);
+
+			Assert.IsNotNull(capturedRequest);
+			Assert.AreEqual(definitionId, capturedRequest.Target.Id);
+			Assert.AreEqual("TestSolution", capturedRequest.Parameters["SolutionUniqueName"]);
+			Assert.AreEqual("Updated", capturedRequest.Target["displayname"]);
+		}
+
+		[TestMethod]
+		public async Task GetValuesAsyncReturnsAllAssociatedRows()
+		{
+			var definitionId = Guid.NewGuid();
+			var entities = new EntityCollection(
+			[
+				new Entity(EnvironmentVariableValue.LogicalName) { Id = Guid.NewGuid(), ["value"] = "first" },
+				new Entity(EnvironmentVariableValue.LogicalName) { Id = Guid.NewGuid(), ["value"] = "second" }
+			]);
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(entities);
+
+			var values = await new EnvironmentVariableRepository().GetValuesAsync(crm.Object, definitionId, CancellationToken.None);
+
+			CollectionAssert.AreEquivalent(new[] { "first", "second" }, values.Select(value => value.value).ToArray());
+		}
+
+		[TestMethod]
 		public async Task SetValueAsyncCreatesValueWhenNoneExists()
 		{
 			var definitionId = Guid.NewGuid();
 			Entity? capturedEntity = null;
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(new EntityCollection());
 			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
 				.Callback<OrganizationRequest, CancellationToken>((request, _) => capturedEntity = ((UpsertRequest)request).Target)
@@ -126,7 +175,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var definitionId = Guid.NewGuid();
 			var targets = new ConcurrentBag<Entity>();
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(new EntityCollection());
 			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync((OrganizationRequest request, CancellationToken _) =>
@@ -165,7 +214,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				["environmentvariabledefinitionid"] = new EntityReference(EnvironmentVariableDefinition.LogicalName, definitionId)
 			};
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(new EntityCollection([existingValue]));
 			crm.Setup(service => service.UpdateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()))
 				.Callback<Entity, CancellationToken>((entity, _) => capturedEntity = entity)
@@ -178,6 +227,39 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.IsNotNull(capturedEntity);
 			Assert.AreEqual(valueId, capturedEntity.Id);
 			Assert.AreEqual("updated", capturedEntity["value"]);
+		}
+
+		[TestMethod]
+		public async Task SetValueAsyncConsolidatesDuplicateRecordsInOneTransaction()
+		{
+			var definitionId = Guid.NewGuid();
+			var firstId = Guid.NewGuid();
+			var secondId = Guid.NewGuid();
+			var values = new EntityCollection(
+			[
+				new Entity(EnvironmentVariableValue.LogicalName) { Id = firstId, ["value"] = "first" },
+				new Entity(EnvironmentVariableValue.LogicalName) { Id = secondId, ["value"] = "second" }
+			]);
+			ExecuteTransactionRequest? capturedTransaction = null;
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(values);
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
+				.Callback<OrganizationRequest, CancellationToken>((request, _) => capturedTransaction = (ExecuteTransactionRequest)request)
+				.ReturnsAsync(new ExecuteTransactionResponse());
+
+			var result = await new EnvironmentVariableRepository().SetValueAsync(crm.Object, definitionId, "ava_Variable", "canonical", CancellationToken.None);
+
+			var canonicalId = new[] { firstId, secondId }.Min();
+			var duplicateId = firstId == canonicalId ? secondId : firstId;
+			Assert.AreEqual(canonicalId, result);
+			Assert.IsNotNull(capturedTransaction);
+			Assert.AreEqual(2, capturedTransaction.Requests.Count);
+			var update = (UpdateRequest)capturedTransaction.Requests[0];
+			Assert.AreEqual(canonicalId, update.Target.Id);
+			Assert.AreEqual("canonical", update.Target["value"]);
+			var delete = (DeleteRequest)capturedTransaction.Requests[1];
+			Assert.AreEqual(duplicateId, delete.Target.Id);
 		}
 
 		[TestMethod]
@@ -194,14 +276,18 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var crm = new Mock<IOrganizationServiceAsync2>();
 			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(new EntityCollection([existingValue]));
-			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()))
-				.Returns(Task.CompletedTask);
+			ExecuteTransactionRequest? capturedTransaction = null;
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
+				.Callback<OrganizationRequest, CancellationToken>((request, _) => capturedTransaction = (ExecuteTransactionRequest)request)
+				.ReturnsAsync(new ExecuteTransactionResponse());
 
 			var repository = new EnvironmentVariableRepository();
 			var result = await repository.ClearValueAsync(crm.Object, definitionId, CancellationToken.None);
 
 			Assert.IsTrue(result);
-			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()), Times.Once);
+			Assert.IsNotNull(capturedTransaction);
+			Assert.AreEqual(1, capturedTransaction.Requests.Count);
+			Assert.AreEqual(valueId, ((DeleteRequest)capturedTransaction.Requests[0]).Target.Id);
 		}
 
 		[TestMethod]
@@ -219,8 +305,6 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var requests = new List<(int PageNumber, string? Cookie)>();
 			using var cancellation = new CancellationTokenSource();
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
-				.ReturnsAsync(firstPage);
 			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), cancellation.Token))
 				.ReturnsAsync((QueryBase query, CancellationToken _) =>
 				{
@@ -231,15 +315,20 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 					requests.Add((expression.PageInfo.PageNumber, expression.PageInfo.PagingCookie));
 					return expression.PageInfo.PageNumber == 1 ? firstPage : secondPage;
 				});
-			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, It.IsAny<Guid>(), cancellation.Token))
-				.Returns(Task.CompletedTask);
+			ExecuteTransactionRequest? capturedTransaction = null;
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), cancellation.Token))
+				.Callback<OrganizationRequest, CancellationToken>((request, _) => capturedTransaction = (ExecuteTransactionRequest)request)
+				.ReturnsAsync(new ExecuteTransactionResponse());
 
 			var result = await new EnvironmentVariableRepository().ClearValueAsync(crm.Object, definitionId, cancellation.Token);
 
 			Assert.IsTrue(result);
 			CollectionAssert.AreEqual(new[] { (1, (string?)null), (2, (string?)"page-cookie") }, requests);
-			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, firstId, cancellation.Token), Times.Once);
-			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, secondId, cancellation.Token), Times.Once);
+			Assert.IsNotNull(capturedTransaction);
+			Assert.AreEqual(2, capturedTransaction.Requests.Count);
+			CollectionAssert.AreEquivalent(
+				new[] { firstId, secondId },
+				capturedTransaction.Requests.Cast<DeleteRequest>().Select(request => request.Target.Id).ToArray());
 		}
 
 		[TestMethod]
@@ -252,7 +341,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var result = await new EnvironmentVariableRepository().ClearValueAsync(crm.Object, Guid.NewGuid(), CancellationToken.None);
 
 			Assert.IsFalse(result);
-			crm.Verify(service => service.DeleteAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+			crm.Verify(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 		}
 
 		[TestMethod]
@@ -262,7 +351,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var crm = new Mock<IOrganizationServiceAsync2>();
 			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(new EntityCollection([new Entity(EnvironmentVariableValue.LogicalName, valueId)]));
-			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()))
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
 				.ThrowsAsync(new InvalidOperationException("Cannot delete managed value"));
 
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>

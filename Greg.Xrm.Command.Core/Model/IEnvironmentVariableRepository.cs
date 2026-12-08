@@ -6,10 +6,10 @@ namespace Greg.Xrm.Command.Model
 	{
 		Task<IReadOnlyList<EnvironmentVariableDefinition>> GetDefinitionsAsync(IOrganizationServiceAsync2 crm, Guid? solutionId = null);
 		Task<EnvironmentVariableDefinition?> GetDefinitionBySchemaNameAsync(IOrganizationServiceAsync2 crm, string schemaName);
-		Task<Guid> CreateDefinitionAsync(IOrganizationServiceAsync2 crm, string schemaName, string displayName, string? description, int type, string? defaultValue, bool isRequired, CancellationToken cancellationToken);
-		Task UpdateDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string? displayName, string? description, string? defaultValue, bool? isRequired, CancellationToken cancellationToken);
+		Task<Guid> CreateDefinitionAsync(IOrganizationServiceAsync2 crm, string schemaName, string displayName, string? description, int type, string? defaultValue, bool isRequired, string solutionUniqueName, CancellationToken cancellationToken);
+		Task UpdateDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string? displayName, string? description, string? defaultValue, bool? isRequired, string solutionUniqueName, CancellationToken cancellationToken);
 		Task DeleteDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken);
-		Task<EnvironmentVariableValue?> GetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId);
+		Task<IReadOnlyList<EnvironmentVariableValue>> GetValuesAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken);
 		Task<Guid> SetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string schemaName, string value, CancellationToken cancellationToken);
 		Task<bool> ClearValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken);
 		Task<int?> GetOrganizationLanguageCodeAsync(IOrganizationServiceAsync2 crm, CancellationToken cancellationToken);

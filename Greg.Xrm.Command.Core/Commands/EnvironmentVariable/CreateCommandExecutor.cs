@@ -18,7 +18,6 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			var context = await ResolveWritableSolutionAsync(command.SolutionName, cancellationToken);
 			if (context.Failure != null) return context.Failure;
 
-			Guid? createdDefinitionId = null;
 			try
 			{
 				var existing = await EnvironmentVariableRepository.GetDefinitionBySchemaNameAsync(context.Crm!, command.SchemaName!);
@@ -27,24 +26,25 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 					if (!MatchesRequestedDefinition(existing, command))
 						return CommandResult.Fail($"Environment variable '{command.SchemaName}' already exists with different metadata.");
 
-					await AddDefinitionToSolutionAsync(context.Crm!, existing.Id, context.SolutionName!, context.SolutionId!.Value, cancellationToken);
+					await EnvironmentVariableRepository.UpdateDefinitionAsync(
+						context.Crm!, existing.Id, existing.displayname, existing.description, existing.defaultvalue,
+						existing.isrequired, context.SolutionName!, cancellationToken);
 					return CreateSuccessResult(existing.Id, command.SchemaName!, context.SolutionName!, recoveredExistingDefinition: true);
 				}
 
-				createdDefinitionId = await EnvironmentVariableRepository.CreateDefinitionAsync(
+				var definitionId = await EnvironmentVariableRepository.CreateDefinitionAsync(
 					context.Crm!, command.SchemaName!, command.DisplayName!, command.Description,
-					(int)command.Type, command.DefaultValue, command.IsRequired, cancellationToken);
-				await AddDefinitionToSolutionAsync(context.Crm!, createdDefinitionId.Value, context.SolutionName!, context.SolutionId!.Value, cancellationToken);
+					(int)command.Type, command.DefaultValue, command.IsRequired, context.SolutionName!, cancellationToken);
 
-				return CreateSuccessResult(createdDefinitionId.Value, command.SchemaName!, context.SolutionName!, recoveredExistingDefinition: false);
+				return CreateSuccessResult(definitionId, command.SchemaName!, context.SolutionName!, recoveredExistingDefinition: false);
 			}
 			catch (FaultException<OrganizationServiceFault> ex)
 			{
-				return await FailAndRollbackAsync(context.Crm!, command.SchemaName!, createdDefinitionId, ex);
+				return CommandResult.Fail($"Could not create environment variable '{command.SchemaName}': {ex.Message}", ex);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				return await FailAndRollbackAsync(context.Crm!, command.SchemaName!, createdDefinitionId, ex);
+				return CommandResult.Fail($"Could not create environment variable '{command.SchemaName}': {ex.Message}", ex);
 			}
 		}
 
@@ -56,30 +56,6 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				&& string.Equals(existing.defaultvalue, command.DefaultValue, StringComparison.Ordinal)
 				&& existing.type?.Value == (int)command.Type
 				&& existing.isrequired == command.IsRequired;
-		}
-
-		private async Task<CommandResult> FailAndRollbackAsync(
-			Microsoft.PowerPlatform.Dataverse.Client.IOrganizationServiceAsync2 crm,
-			string schemaName,
-			Guid? createdDefinitionId,
-			Exception operationException)
-		{
-			var message = $"Could not create environment variable '{schemaName}': {operationException.Message}";
-			if (!createdDefinitionId.HasValue)
-				return CommandResult.Fail(message, operationException);
-
-			try
-			{
-				await EnvironmentVariableRepository.DeleteDefinitionAsync(crm, createdDefinitionId.Value, CancellationToken.None);
-				return CommandResult.Fail($"{message} The newly created definition was rolled back.", operationException);
-			}
-			catch (Exception rollbackException)
-			{
-				var combinedException = new AggregateException(operationException, rollbackException);
-				return CommandResult.Fail(
-					$"{message} Rollback also failed: {rollbackException.Message}. Definition ID {createdDefinitionId.Value} remains in Dataverse and can be recovered by retrying the same create command.",
-					combinedException);
-			}
 		}
 
 		private static CommandResult CreateSuccessResult(Guid definitionId, string schemaName, string solutionName, bool recoveredExistingDefinition)

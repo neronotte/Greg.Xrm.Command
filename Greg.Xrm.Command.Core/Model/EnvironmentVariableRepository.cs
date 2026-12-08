@@ -53,7 +53,7 @@ namespace Greg.Xrm.Command.Model
 			return entity == null ? null : new EnvironmentVariableDefinition(entity);
 		}
 
-		public async Task<Guid> CreateDefinitionAsync(IOrganizationServiceAsync2 crm, string schemaName, string displayName, string? description, int type, string? defaultValue, bool isRequired, CancellationToken cancellationToken)
+		public async Task<Guid> CreateDefinitionAsync(IOrganizationServiceAsync2 crm, string schemaName, string displayName, string? description, int type, string? defaultValue, bool isRequired, string solutionUniqueName, CancellationToken cancellationToken)
 		{
 			var entity = new Entity(EnvironmentVariableDefinition.LogicalName)
 			{
@@ -66,10 +66,13 @@ namespace Greg.Xrm.Command.Model
 			if (description != null) entity["description"] = description;
 			if (defaultValue != null) entity["defaultvalue"] = defaultValue;
 
-			return await crm.CreateAsync(entity, cancellationToken);
+			var request = new CreateRequest { Target = entity };
+			request.Parameters["SolutionUniqueName"] = solutionUniqueName;
+			var response = (CreateResponse)await crm.ExecuteAsync(request, cancellationToken);
+			return response.id;
 		}
 
-		public async Task UpdateDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string? displayName, string? description, string? defaultValue, bool? isRequired, CancellationToken cancellationToken)
+		public async Task UpdateDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string? displayName, string? description, string? defaultValue, bool? isRequired, string solutionUniqueName, CancellationToken cancellationToken)
 		{
 			var entity = new Entity(EnvironmentVariableDefinition.LogicalName) { Id = definitionId };
 			if (displayName != null) entity["displayname"] = displayName;
@@ -77,7 +80,9 @@ namespace Greg.Xrm.Command.Model
 			if (defaultValue != null) entity["defaultvalue"] = defaultValue;
 			if (isRequired.HasValue) entity["isrequired"] = isRequired.Value;
 
-			await crm.UpdateAsync(entity, cancellationToken);
+			var request = new UpdateRequest { Target = entity };
+			request.Parameters["SolutionUniqueName"] = solutionUniqueName;
+			await crm.ExecuteAsync(request, cancellationToken);
 		}
 
 		public Task DeleteDefinitionAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken)
@@ -85,25 +90,22 @@ namespace Greg.Xrm.Command.Model
 			return crm.DeleteAsync(EnvironmentVariableDefinition.LogicalName, definitionId, cancellationToken);
 		}
 
-		public async Task<EnvironmentVariableValue?> GetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId)
+		public async Task<IReadOnlyList<EnvironmentVariableValue>> GetValuesAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken)
 		{
 			var query = new QueryExpression(EnvironmentVariableValue.LogicalName)
 			{
 				ColumnSet = new ColumnSet("value", "environmentvariabledefinitionid"),
-				NoLock = true,
-				TopCount = 1
+				NoLock = true
 			};
 			query.Criteria.AddCondition("environmentvariabledefinitionid", ConditionOperator.Equal, definitionId);
 
-			var results = await crm.RetrieveMultipleAsync(query);
-			var entity = results.Entities.FirstOrDefault();
-			return entity == null ? null : new EnvironmentVariableValue(entity);
+			return await crm.RetrieveAllAsync(query, entity => new EnvironmentVariableValue(entity), cancellationToken);
 		}
 
 		public async Task<Guid> SetValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, string schemaName, string value, CancellationToken cancellationToken)
 		{
-			var existing = await GetValueAsync(crm, definitionId);
-			if (existing == null)
+			var existingValues = await GetValuesAsync(crm, definitionId, cancellationToken);
+			if (existingValues.Count == 0)
 			{
 				var entity = new Entity(EnvironmentVariableValue.LogicalName, CreateValueId(definitionId))
 				{
@@ -115,12 +117,34 @@ namespace Greg.Xrm.Command.Model
 				return response.Target.Id;
 			}
 
-			var update = new Entity(EnvironmentVariableValue.LogicalName, existing.Id)
+			var canonicalValue = existingValues.FirstOrDefault(item => item.Id == CreateValueId(definitionId))
+				?? existingValues.OrderBy(item => item.Id).First();
+			var update = new Entity(EnvironmentVariableValue.LogicalName, canonicalValue.Id)
 			{
 				["value"] = value
 			};
-			await crm.UpdateAsync(update, cancellationToken);
-			return existing.Id;
+
+			if (existingValues.Count == 1)
+			{
+				await crm.UpdateAsync(update, cancellationToken);
+				return canonicalValue.Id;
+			}
+
+			var transaction = new ExecuteTransactionRequest
+			{
+				Requests = new OrganizationRequestCollection { new UpdateRequest { Target = update } },
+				ReturnResponses = false
+			};
+			foreach (var duplicate in existingValues.Where(item => item.Id != canonicalValue.Id))
+			{
+				transaction.Requests.Add(new DeleteRequest
+				{
+					Target = new EntityReference(EnvironmentVariableValue.LogicalName, duplicate.Id)
+				});
+			}
+
+			await crm.ExecuteAsync(transaction, cancellationToken);
+			return canonicalValue.Id;
 		}
 
 		private static Guid CreateValueId(Guid definitionId)
@@ -147,10 +171,21 @@ namespace Greg.Xrm.Command.Model
 			query.Criteria.AddCondition("environmentvariabledefinitionid", ConditionOperator.Equal, definitionId);
 
 			var values = await crm.RetrieveAllAsync(query, entity => entity.Id, cancellationToken);
+			if (values.Length == 0) return false;
+
+			var transaction = new ExecuteTransactionRequest
+			{
+				Requests = new OrganizationRequestCollection(),
+				ReturnResponses = false
+			};
 			foreach (var valueId in values)
 			{
-				await crm.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, cancellationToken);
+				transaction.Requests.Add(new DeleteRequest
+				{
+					Target = new EntityReference(EnvironmentVariableValue.LogicalName, valueId)
+				});
 			}
+			await crm.ExecuteAsync(transaction, cancellationToken);
 			return values.Length > 0;
 		}
 

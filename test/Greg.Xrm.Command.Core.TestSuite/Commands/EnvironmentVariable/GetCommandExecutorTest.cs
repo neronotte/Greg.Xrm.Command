@@ -15,8 +15,8 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				.Setup(repository => repository.GetDefinitionBySchemaNameAsync(OrganizationServiceMock.Object, definition.schemaname))
 				.ReturnsAsync(definition);
 			EnvironmentVariableRepositoryMock
-				.Setup(repository => repository.GetValueAsync(OrganizationServiceMock.Object, definition.Id))
-				.ReturnsAsync(CreateValue(definition.Id, "current"));
+				.Setup(repository => repository.GetValuesAsync(OrganizationServiceMock.Object, definition.Id, It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new[] { CreateValue(definition.Id, "current") });
 
 			var executor = new GetCommandExecutor(Output, OrganizationServiceRepositoryMock.Object, SolutionRepositoryMock.Object, EnvironmentVariableRepositoryMock.Object);
 			var result = await executor.ExecuteAsync(new GetCommand { SchemaName = definition.schemaname }, CancellationToken.None);
@@ -24,6 +24,24 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
 			Assert.AreEqual(definition.Id, result["Id"]);
 			StringAssert.Contains(Output.ToString(), "current");
+		}
+
+		[TestMethod]
+		public async Task ExecuteAsync_FailsWhenMultipleCurrentValuesExist()
+		{
+			var definition = CreateDefinition();
+			EnvironmentVariableRepositoryMock
+				.Setup(repository => repository.GetDefinitionBySchemaNameAsync(OrganizationServiceMock.Object, definition.schemaname))
+				.ReturnsAsync(definition);
+			EnvironmentVariableRepositoryMock
+				.Setup(repository => repository.GetValuesAsync(OrganizationServiceMock.Object, definition.Id, It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new[] { CreateValue(definition.Id, "first"), CreateValue(definition.Id, "second") });
+
+			var executor = new GetCommandExecutor(Output, OrganizationServiceRepositoryMock.Object, SolutionRepositoryMock.Object, EnvironmentVariableRepositoryMock.Object);
+			var result = await executor.ExecuteAsync(new GetCommand { SchemaName = definition.schemaname }, CancellationToken.None);
+
+			Assert.IsFalse(result.IsSuccess);
+			StringAssert.Contains(result.ErrorMessage, "multiple current values");
 		}
 
 		[TestMethod]

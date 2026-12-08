@@ -11,7 +11,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 	}
 
 	[Command("envvar", "settingsJson", HelpText = "Generates a settings JSON object for one environment variable.")]
-	public class SettingsJsonCommand : ICanProvideUsageExample
+	public class SettingsJsonCommand : ICanProvideUsageExample, IValidatableObject
 	{
 		[Option("schemaName", "sn", Order = 1, HelpText = "Schema name of the environment variable.")]
 		[Required]
@@ -22,6 +22,12 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 
 		[Option("value", "v", Order = 3, HelpText = "Target environment value to include. Defaults to an empty string.")]
 		public string? Value { get; set; }
+
+		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+		{
+			if (!Enum.IsDefined(typeof(SettingsJsonFormat), Format))
+				yield return new ValidationResult($"Unsupported settings JSON format '{(int)Format}'.", [nameof(Format)]);
+		}
 
 		public void WriteUsageExamples(MarkdownWriter writer)
 		{

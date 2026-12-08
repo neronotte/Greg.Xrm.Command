@@ -21,7 +21,11 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				var definition = await EnvironmentVariableRepository.GetDefinitionBySchemaNameAsync(crm, command.SchemaName!);
 				if (definition == null) return CommandResult.Fail($"Environment variable '{command.SchemaName}' was not found.");
 
-				var value = await EnvironmentVariableRepository.GetValueAsync(crm, definition.Id);
+				var values = await EnvironmentVariableRepository.GetValuesAsync(crm, definition.Id, cancellationToken);
+				if (values.Count > 1)
+					return CommandResult.Fail($"Environment variable '{definition.schemaname}' has multiple current values. Run 'envvar value clear' before reading it.");
+
+				var value = values.SingleOrDefault();
 				Output.WriteLine($"Current value: {value?.value ?? "(not set)"}");
 				Output.WriteLine($"Default value: {definition.defaultvalue ?? "(not set)"}");
 

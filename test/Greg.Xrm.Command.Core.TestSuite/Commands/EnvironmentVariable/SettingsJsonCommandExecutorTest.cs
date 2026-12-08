@@ -68,5 +68,25 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.IsFalse(result.IsSuccess);
 			Assert.AreEqual(string.Empty, Output.ToString());
 		}
+
+		[TestMethod]
+		public async Task ExecuteAsync_RejectsUndefinedFormatValue()
+		{
+			var definition = CreateDefinition();
+			EnvironmentVariableRepositoryMock
+				.Setup(repository => repository.GetDefinitionBySchemaNameAsync(OrganizationServiceMock.Object, definition.schemaname))
+				.ReturnsAsync(definition);
+
+			var executor = new SettingsJsonCommandExecutor(Output, OrganizationServiceRepositoryMock.Object, SolutionRepositoryMock.Object, EnvironmentVariableRepositoryMock.Object);
+			var result = await executor.ExecuteAsync(new SettingsJsonCommand
+			{
+				SchemaName = definition.schemaname,
+				Format = (SettingsJsonFormat)12345
+			}, CancellationToken.None);
+
+			Assert.IsFalse(result.IsSuccess);
+			StringAssert.Contains(result.ErrorMessage, "Unsupported settings JSON format");
+			Assert.AreEqual(string.Empty, Output.ToString());
+		}
 	}
 }

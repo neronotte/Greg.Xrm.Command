@@ -21,5 +21,15 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.AreEqual(SettingsJsonFormat.Pac, defaults.Format);
 			Assert.IsNull(defaults.Value);
 		}
+
+		[TestMethod]
+		public void ValidateRejectsUndefinedFormatValue()
+		{
+			var command = new SettingsJsonCommand { SchemaName = "ava_Variable", Format = (SettingsJsonFormat)12345 };
+			var results = command.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(command)).ToList();
+
+			Assert.AreEqual(1, results.Count);
+			CollectionAssert.Contains(results[0].MemberNames.ToList(), nameof(SettingsJsonCommand.Format));
+		}
 	}
 }

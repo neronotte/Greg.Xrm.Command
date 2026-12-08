@@ -24,8 +24,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				if (definition == null) return CommandResult.Fail($"Environment variable '{command.SchemaName}' was not found.");
 
 				await EnvironmentVariableRepository.UpdateDefinitionAsync(
-					context.Crm!, definition.Id, command.DisplayName, command.Description, command.DefaultValue, null, cancellationToken);
-				await AddDefinitionToSolutionAsync(context.Crm!, definition.Id, context.SolutionName!, context.SolutionId!.Value, cancellationToken);
+					context.Crm!, definition.Id, command.DisplayName, command.Description, command.DefaultValue, null, context.SolutionName!, cancellationToken);
 
 				var result = CommandResult.Success();
 				result["SchemaName"] = definition.schemaname;

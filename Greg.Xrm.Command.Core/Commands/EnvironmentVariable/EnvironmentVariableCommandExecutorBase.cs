@@ -1,10 +1,8 @@
 using Greg.Xrm.Command.Model;
 using Greg.Xrm.Command.Services.Connection;
 using Greg.Xrm.Command.Services.Output;
-using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
-using Microsoft.Xrm.Sdk.Query;
 
 namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 {
@@ -58,34 +56,6 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			}
 
 			return (crm, solutionName, solution.Id, null);
-		}
-
-		protected async Task AddDefinitionToSolutionAsync(
-			IOrganizationServiceAsync2 crm,
-			Guid definitionId,
-			string solutionName,
-			Guid solutionId,
-			CancellationToken cancellationToken)
-		{
-			var query = new QueryExpression("solutioncomponent")
-			{
-				ColumnSet = new ColumnSet("solutioncomponentid"),
-				NoLock = true,
-				TopCount = 1
-			};
-			query.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
-			query.Criteria.AddCondition("objectid", ConditionOperator.Equal, definitionId);
-			query.Criteria.AddCondition("componenttype", ConditionOperator.Equal, EnvironmentVariableDefinition.ComponentType);
-
-			var components = await crm.RetrieveMultipleAsync(query, cancellationToken);
-			if (components.Entities.Count > 0) return;
-
-			await crm.ExecuteAsync(new AddSolutionComponentRequest
-			{
-				ComponentId = definitionId,
-				ComponentType = EnvironmentVariableDefinition.ComponentType,
-				SolutionUniqueName = solutionName
-			}, cancellationToken);
 		}
 	}
 }
