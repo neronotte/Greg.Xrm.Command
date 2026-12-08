@@ -22,8 +22,8 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				["isrequired"] = true
 			};
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
-				.Callback<QueryBase>(query => capturedQuery = (QueryExpression)query)
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
+				.Callback<QueryBase, CancellationToken>((query, _) => capturedQuery = (QueryExpression)query)
 				.ReturnsAsync(new EntityCollection([entity]));
 
 			var repository = new EnvironmentVariableRepository();
@@ -37,6 +37,32 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.IsNotNull(capturedQuery);
 			Assert.AreEqual("solutioncomponent", capturedQuery.LinkEntities.Single().LinkToEntityName);
 			Assert.IsTrue(capturedQuery.LinkEntities.Single().LinkCriteria.Conditions.Any(condition => condition.AttributeName == "solutionid" && Equals(condition.Values[0], solutionId)));
+		}
+
+		[TestMethod]
+		public async Task GetDefinitionsAsync_RetrievesAllPages()
+		{
+			var firstPage = new EntityCollection([new Entity(EnvironmentVariableDefinition.LogicalName) { ["schemaname"] = "ava_First" }])
+			{
+				MoreRecords = true,
+				PagingCookie = "page-cookie"
+			};
+			var secondPage = new EntityCollection([new Entity(EnvironmentVariableDefinition.LogicalName) { ["schemaname"] = "ava_Second" }]);
+			var requests = new List<(int PageNumber, string? Cookie)>();
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync((QueryBase query, CancellationToken _) =>
+				{
+					var pageInfo = ((QueryExpression)query).PageInfo;
+					requests.Add((pageInfo.PageNumber, pageInfo.PagingCookie));
+					return pageInfo.PageNumber == 1 ? firstPage : secondPage;
+				});
+
+			var repository = new EnvironmentVariableRepository();
+			var result = await repository.GetDefinitionsAsync(crm.Object);
+
+			CollectionAssert.AreEqual(new[] { "ava_First", "ava_Second" }, result.Select(definition => definition.schemaname).ToArray());
+			CollectionAssert.AreEqual(new[] { (1, (string?)null), (2, (string?)"page-cookie") }, requests);
 		}
 
 		[TestMethod]

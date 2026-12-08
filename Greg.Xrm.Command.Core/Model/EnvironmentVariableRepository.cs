@@ -32,8 +32,7 @@ namespace Greg.Xrm.Command.Model
 				componentLink.LinkCriteria.AddCondition("componenttype", ConditionOperator.Equal, EnvironmentVariableDefinition.ComponentType);
 			}
 
-			var results = await crm.RetrieveMultipleAsync(query);
-			return results.Entities.Select(entity => new EnvironmentVariableDefinition(entity)).ToList();
+			return await crm.RetrieveAllAsync(query, entity => new EnvironmentVariableDefinition(entity));
 		}
 
 		public async Task<EnvironmentVariableDefinition?> GetDefinitionBySchemaNameAsync(IOrganizationServiceAsync2 crm, string schemaName)
