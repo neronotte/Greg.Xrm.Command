@@ -30,7 +30,9 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				if (definitions.Count == 0)
 				{
 					Output.WriteLine("No environment variables found.", ConsoleColor.Yellow);
-					return CommandResult.Success();
+					var emptyResult = CommandResult.Success();
+					emptyResult["Count"] = 0;
+					return emptyResult;
 				}
 
 				Output.WriteTable(
