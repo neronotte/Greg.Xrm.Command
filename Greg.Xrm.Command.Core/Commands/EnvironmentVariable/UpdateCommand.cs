@@ -14,10 +14,10 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 		[Option("displayName", "dn", Order = 10, HelpText = "New display name.")]
 		public string? DisplayName { get; set; }
 
-		[Option("description", "d", Order = 11, HelpText = "New description. Use an empty string to clear it.")]
+		[Option("description", "d", Order = 11, HelpText = "New description. Use an empty string to clear it.", DefaultValue = "")]
 		public string? Description { get; set; }
 
-		[Option("defaultValue", "dv", Order = 12, HelpText = "New default value. Use an empty string to clear it.")]
+		[Option("defaultValue", "dv", Order = 12, HelpText = "New default value. Use an empty string to clear it.", DefaultValue = "")]
 		public string? DefaultValue { get; set; }
 
 		[Option("solution", "s", Order = 50, HelpText = "Unmanaged solution name. Uses the configured default solution if omitted.")]
