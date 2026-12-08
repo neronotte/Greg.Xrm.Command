@@ -1,7 +1,9 @@
 using Greg.Xrm.Command.Model;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
+using System.Collections.Concurrent;
 
 namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 {
@@ -92,14 +94,19 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 		public async Task SetValueAsyncCreatesValueWhenNoneExists()
 		{
 			var definitionId = Guid.NewGuid();
-			var expectedId = Guid.NewGuid();
+			var expectedId = definitionId;
 			Entity? capturedEntity = null;
 			var crm = new Mock<IOrganizationServiceAsync2>();
 			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
 				.ReturnsAsync(new EntityCollection());
-			crm.Setup(service => service.CreateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()))
-				.Callback<Entity, CancellationToken>((entity, _) => capturedEntity = entity)
-				.ReturnsAsync(expectedId);
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
+				.Callback<OrganizationRequest, CancellationToken>((request, _) => capturedEntity = ((UpsertRequest)request).Target)
+				.ReturnsAsync(() =>
+				{
+					var response = new UpsertResponse();
+					response.Results["Target"] = new EntityReference(EnvironmentVariableValue.LogicalName, expectedId);
+					return response;
+				});
 
 			var repository = new EnvironmentVariableRepository();
 			var result = await repository.SetValueAsync(crm.Object, definitionId, "new value", CancellationToken.None);
@@ -107,8 +114,39 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.AreEqual(expectedId, result);
 			Assert.IsNotNull(capturedEntity);
 			Assert.AreEqual(EnvironmentVariableValue.LogicalName, capturedEntity.LogicalName);
+			Assert.AreEqual(expectedId, capturedEntity.Id);
 			Assert.AreEqual("new value", capturedEntity["value"]);
 			Assert.AreEqual(definitionId, ((EntityReference)capturedEntity["environmentvariabledefinitionid"]).Id);
+		}
+
+		[TestMethod]
+		public async Task SetValueAsyncConcurrentFirstWritesUseSameUpsertId()
+		{
+			var definitionId = Guid.NewGuid();
+			var targets = new ConcurrentBag<Entity>();
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+				.ReturnsAsync(new EntityCollection());
+			crm.Setup(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync((OrganizationRequest request, CancellationToken _) =>
+				{
+					var target = ((UpsertRequest)request).Target;
+					targets.Add(target);
+					var response = new UpsertResponse();
+					response.Results["Target"] = new EntityReference(EnvironmentVariableValue.LogicalName, target.Id);
+					return response;
+				});
+
+			var repository = new EnvironmentVariableRepository();
+			var results = await Task.WhenAll(
+				repository.SetValueAsync(crm.Object, definitionId, "first", CancellationToken.None),
+				repository.SetValueAsync(crm.Object, definitionId, "second", CancellationToken.None));
+
+			CollectionAssert.AreEqual(new[] { definitionId, definitionId }, results);
+			Assert.AreEqual(2, targets.Count);
+			Assert.IsTrue(targets.All(target => target.Id == definitionId));
+			crm.Verify(service => service.ExecuteAsync(It.IsAny<OrganizationRequest>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+			crm.Verify(service => service.CreateAsync(It.IsAny<Entity>(), It.IsAny<CancellationToken>()), Times.Never);
 		}
 
 		[TestMethod]

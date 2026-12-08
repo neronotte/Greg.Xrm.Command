@@ -1,5 +1,6 @@
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 
 namespace Greg.Xrm.Command.Model
@@ -102,12 +103,13 @@ namespace Greg.Xrm.Command.Model
 			var existing = await GetValueAsync(crm, definitionId);
 			if (existing == null)
 			{
-				var entity = new Entity(EnvironmentVariableValue.LogicalName)
+				var entity = new Entity(EnvironmentVariableValue.LogicalName, definitionId)
 				{
 					["value"] = value,
 					["environmentvariabledefinitionid"] = new EntityReference(EnvironmentVariableDefinition.LogicalName, definitionId)
 				};
-				return await crm.CreateAsync(entity, cancellationToken);
+				var response = (UpsertResponse)await crm.ExecuteAsync(new UpsertRequest { Target = entity }, cancellationToken);
+				return response.Target.Id;
 			}
 
 			var update = new Entity(EnvironmentVariableValue.LogicalName, existing.Id)
