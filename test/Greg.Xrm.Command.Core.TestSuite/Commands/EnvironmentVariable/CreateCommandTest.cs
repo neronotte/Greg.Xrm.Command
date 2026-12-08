@@ -1,4 +1,5 @@
 using Greg.Xrm.Command.Model;
+using System.ComponentModel.DataAnnotations;
 
 namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 {
@@ -41,6 +42,23 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 			Assert.IsNull(command.DefaultValue);
 			Assert.IsNull(command.SolutionName);
 			Assert.IsFalse(command.IsRequired);
+		}
+
+		[TestMethod]
+		public void ValidateRejectsUndefinedEnvironmentVariableType()
+		{
+			var command = new CreateCommand
+			{
+				SchemaName = "new_Variable",
+				DisplayName = "Variable",
+				Type = (EnvironmentVariableType)12345
+			};
+			var results = new List<ValidationResult>();
+
+			var isValid = Validator.TryValidateObject(command, new ValidationContext(command), results, validateAllProperties: true);
+
+			Assert.IsFalse(isValid);
+			Assert.IsTrue(results.Any(result => result.MemberNames.Contains(nameof(CreateCommand.Type))));
 		}
 	}
 }

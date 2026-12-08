@@ -6,7 +6,7 @@ using Greg.Xrm.Command.Services;
 namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 {
 	[Command("envvar", "create", HelpText = "Creates an environment variable definition and adds it to an unmanaged solution.")]
-	public class CreateCommand : ICanProvideUsageExample
+	public class CreateCommand : ICanProvideUsageExample, IValidatableObject
 	{
 		[Option("schemaName", "sn", Order = 1, HelpText = "Unique schema name, including the publisher prefix.")]
 		[Required]
@@ -31,6 +31,12 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 
 		[Option("solution", "s", Order = 50, HelpText = "Unmanaged solution name. Uses the configured default solution if omitted.")]
 		public string? SolutionName { get; set; }
+
+		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+		{
+			if (!Enum.IsDefined(typeof(EnvironmentVariableType), Type))
+				yield return new ValidationResult($"Unsupported environment variable type '{(int)Type}'.", [nameof(Type)]);
+		}
 
 		public void WriteUsageExamples(MarkdownWriter writer)
 		{
