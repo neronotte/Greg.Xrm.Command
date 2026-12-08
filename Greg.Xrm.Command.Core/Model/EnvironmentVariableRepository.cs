@@ -120,11 +120,19 @@ namespace Greg.Xrm.Command.Model
 
 		public async Task<bool> ClearValueAsync(IOrganizationServiceAsync2 crm, Guid definitionId, CancellationToken cancellationToken)
 		{
-			var existing = await GetValueAsync(crm, definitionId);
-			if (existing == null) return false;
+			var query = new QueryExpression(EnvironmentVariableValue.LogicalName)
+			{
+				ColumnSet = new ColumnSet(false),
+				NoLock = true
+			};
+			query.Criteria.AddCondition("environmentvariabledefinitionid", ConditionOperator.Equal, definitionId);
 
-			await crm.DeleteAsync(EnvironmentVariableValue.LogicalName, existing.Id, cancellationToken);
-			return true;
+			var values = await crm.RetrieveAllAsync(query, entity => entity.Id, cancellationToken);
+			foreach (var valueId in values)
+			{
+				await crm.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, cancellationToken);
+			}
+			return values.Length > 0;
 		}
 
 		public async Task<int?> GetOrganizationLanguageCodeAsync(IOrganizationServiceAsync2 crm, CancellationToken cancellationToken)

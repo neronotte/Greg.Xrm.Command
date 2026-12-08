@@ -151,7 +151,7 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 				["environmentvariabledefinitionid"] = new EntityReference(EnvironmentVariableDefinition.LogicalName, definitionId)
 			};
 			var crm = new Mock<IOrganizationServiceAsync2>();
-			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(new EntityCollection([existingValue]));
 			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()))
 				.Returns(Task.CompletedTask);
@@ -161,6 +161,71 @@ namespace Greg.Xrm.Command.Commands.EnvironmentVariable
 
 			Assert.IsTrue(result);
 			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()), Times.Once);
+		}
+
+		[TestMethod]
+		public async Task ClearValueAsyncDeletesValuesFromAllPages()
+		{
+			var definitionId = Guid.NewGuid();
+			var firstId = Guid.NewGuid();
+			var secondId = Guid.NewGuid();
+			var firstPage = new EntityCollection([new Entity(EnvironmentVariableValue.LogicalName, firstId)])
+			{
+				MoreRecords = true,
+				PagingCookie = "page-cookie"
+			};
+			var secondPage = new EntityCollection([new Entity(EnvironmentVariableValue.LogicalName, secondId)]);
+			var requests = new List<(int PageNumber, string? Cookie)>();
+			using var cancellation = new CancellationTokenSource();
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>()))
+				.ReturnsAsync(firstPage);
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), cancellation.Token))
+				.ReturnsAsync((QueryBase query, CancellationToken _) =>
+				{
+					var expression = (QueryExpression)query;
+					Assert.AreEqual(EnvironmentVariableValue.LogicalName, expression.EntityName);
+					Assert.IsNull(expression.TopCount);
+					Assert.IsTrue(expression.Criteria.Conditions.Any(condition => condition.AttributeName == "environmentvariabledefinitionid" && Equals(condition.Values[0], definitionId)));
+					requests.Add((expression.PageInfo.PageNumber, expression.PageInfo.PagingCookie));
+					return expression.PageInfo.PageNumber == 1 ? firstPage : secondPage;
+				});
+			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, It.IsAny<Guid>(), cancellation.Token))
+				.Returns(Task.CompletedTask);
+
+			var result = await new EnvironmentVariableRepository().ClearValueAsync(crm.Object, definitionId, cancellation.Token);
+
+			Assert.IsTrue(result);
+			CollectionAssert.AreEqual(new[] { (1, (string?)null), (2, (string?)"page-cookie") }, requests);
+			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, firstId, cancellation.Token), Times.Once);
+			crm.Verify(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, secondId, cancellation.Token), Times.Once);
+		}
+
+		[TestMethod]
+		public async Task ClearValueAsyncReturnsFalseWhenNoValuesExist()
+		{
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new EntityCollection());
+
+			var result = await new EnvironmentVariableRepository().ClearValueAsync(crm.Object, Guid.NewGuid(), CancellationToken.None);
+
+			Assert.IsFalse(result);
+			crm.Verify(service => service.DeleteAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+		}
+
+		[TestMethod]
+		public async Task ClearValueAsyncPropagatesDeleteFailure()
+		{
+			var valueId = Guid.NewGuid();
+			var crm = new Mock<IOrganizationServiceAsync2>();
+			crm.Setup(service => service.RetrieveMultipleAsync(It.IsAny<QueryExpression>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new EntityCollection([new Entity(EnvironmentVariableValue.LogicalName, valueId)]));
+			crm.Setup(service => service.DeleteAsync(EnvironmentVariableValue.LogicalName, valueId, It.IsAny<CancellationToken>()))
+				.ThrowsAsync(new InvalidOperationException("Cannot delete managed value"));
+
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+				new EnvironmentVariableRepository().ClearValueAsync(crm.Object, Guid.NewGuid(), CancellationToken.None));
 		}
 	}
 }
