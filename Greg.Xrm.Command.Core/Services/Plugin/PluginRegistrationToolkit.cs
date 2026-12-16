@@ -125,7 +125,6 @@ namespace Greg.Xrm.Command.Services.Plugin
 			string? secureConfig)
 		{
 			ArgumentNullException.ThrowIfNull(pluginType);
-			ArgumentNullException.ThrowIfNull(sdkMessageFilter);
 			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rank);
 
 			var filter = sdkMessageFilter?.primaryobjecttypecode ?? "any Entity";

@@ -12,7 +12,7 @@ namespace Greg.Xrm.Command.Commands.Plugin.Step
 		[Required]
 		public string PluginTypeName { get; set; } = string.Empty;
 
-		[Option("table", "t", Order = 2, HelpText = "Primary table for the step, e.g., account, contact. Leave empty for global messages (e.g. Recalculate).")]
+		[Option("table", "t", Order = 2, HelpText = "Primary table for the step, e.g., account, contact. Leave empty for global messages (e.g. Recalculate); for messages bound to tables, leaving it empty registers the step for any table.")]
 		public string PrimaryEntityName { get; set; } = string.Empty;
 
 		[Option("message", "m", Order = 3, HelpText = "Message that triggers the step, e.g., Create, Update, Delete.")]
@@ -174,8 +174,8 @@ The system will perform a fuzzy search and display matches if multiple types are
 
 			writer.WriteTitle3("Message and Table Validation");
 			writer.WriteParagraph(@"The system validates that the specified message can be registered for the given table. 
-If a message requires a specific table and none is provided, or if the table is not valid for the message, 
-the command will fail with a list of valid tables for that message.");
+If the table is not valid for the message, the command will fail with a list of valid tables for that message. 
+If no table is provided, the step is registered without a table filter (global messages, or any table).");
 			writer.WriteLine();
 
 			writer.WriteTitle3("Usage Examples");
