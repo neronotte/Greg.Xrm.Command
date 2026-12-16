@@ -2,6 +2,7 @@ using Greg.Xrm.Command.Model;
 using Greg.Xrm.Command.Services.Connection;
 using Greg.Xrm.Command.Services.Plugin;
 using Microsoft.PowerPlatform.Dataverse.Client;
+using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -166,6 +167,49 @@ namespace Greg.Xrm.Command.Commands.Plugin
 
 			Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
 			ansi.Verify(c => c.Write(It.IsAny<IRenderable>()), Times.Once);
+		}
+
+		[TestMethod]
+		[DataRow(10, 0, "Pre-Validation")]
+		[DataRow(20, 0, "Pre-Operation")]
+		[DataRow(30, 0, "Main-Operation")]
+		[DataRow(40, 0, "Post-Operation")]
+		[DataRow(40, 1, "Post-Operation, Async")]
+		[DataRow(10, 1, "Pre-Validation, Async")]
+		[DataRow(99, 0, "Unknown")]
+		[DataRow(40, null, "Post-Operation, Unknown mode")]
+		[DataRow(40, 2, "Post-Operation, Unknown mode")]
+		public async Task ExecuteAsync_StepLabel_UsesStageAndModeIndependently(int stage, int? mode, string expectedLabel)
+		{
+			var (output, orgRepo, solutionRepo, ansi, asmRepo, pkgRepo, typeRepo, stepRepo, imgRepo) = CreateMocks();
+			var assemblyId = Guid.NewGuid();
+			var typeId = Guid.NewGuid();
+			var assembly = BuildAssembly(assemblyId, "Contoso.Plugins");
+			var type = new PluginType { name = "MyPlugin", pluginassemblyid = new EntityReference("pluginassembly", assemblyId) };
+			((IEntityWrapperInternal)type).SetId(typeId);
+			var step = new SdkMessageProcessingStep
+			{
+				name = "MyStep",
+				plugintypeid = new EntityReference("plugintype", typeId),
+				stage = new OptionSetValue(stage),
+				mode = mode.HasValue ? new OptionSetValue(mode.Value) : null
+			};
+			asmRepo.Setup(r => r.SearchByNameAsync(It.IsAny<IOrganizationServiceAsync2>(), It.IsAny<string>(), It.IsAny<ConditionOperator>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync([assembly]);
+			typeRepo.Setup(r => r.GetByAssemblyId(It.IsAny<IOrganizationServiceAsync2>(), assemblyId, It.IsAny<CancellationToken>()))
+				.ReturnsAsync([type]);
+			stepRepo.Setup(r => r.GetByAssemblyIdAsync(It.IsAny<IOrganizationServiceAsync2>(), assemblyId, false, It.IsAny<CancellationToken>()))
+				.ReturnsAsync([step]);
+
+			using var rendered = new StringWriter();
+			var console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(rendered) });
+			ansi.Setup(c => c.Write(It.IsAny<IRenderable>())).Callback<IRenderable>(console.Write);
+			var executor = CreateExecutor(output, orgRepo, solutionRepo, ansi, asmRepo, pkgRepo, typeRepo, stepRepo, imgRepo);
+
+			var result = await executor.ExecuteAsync(new ListCommand { Name = "Contoso" }, CancellationToken.None);
+
+			Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
+			StringAssert.Contains(rendered.ToString(), $"({expectedLabel})");
 		}
 
 
