@@ -62,25 +62,7 @@ namespace Greg.Xrm.Command.Commands.Plugin.Step
 
 
 			SdkMessageFilter? sdkMessageFilter = null;
-			if (string.IsNullOrWhiteSpace(command.PrimaryEntityName))
-			{
-				if (sdkMessage.Filters.Length > 0)
-				{
-					var sb = new StringBuilder();
-					sb.Append("Message '").Append(sdkMessage.name).Append("' cannot be registered without indicating a table.");
-					if (sdkMessage.Filters.Length > 0)
-					{
-						sb.Append(" Valid tables for this message are: ").Append(sdkMessage.Filters.Select(x => x.primaryobjecttypecode).Join(", "));
-					}
-					else
-					{
-						sb.Append(" You must not specify any table name.");
-					}
-
-					return CommandResult.Fail(sb.ToString());
-				}
-			}
-			else
+			if (!string.IsNullOrWhiteSpace(command.PrimaryEntityName))
 			{
 				sdkMessageFilter = sdkMessage.GetFilter(command.PrimaryEntityName);
 				if (sdkMessageFilter == null)
