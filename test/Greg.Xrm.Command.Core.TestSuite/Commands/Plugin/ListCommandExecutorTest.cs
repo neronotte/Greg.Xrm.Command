@@ -172,8 +172,11 @@ namespace Greg.Xrm.Command.Commands.Plugin
 		[TestMethod]
 		[DataRow(10, 0, "Pre-Validation")]
 		[DataRow(20, 0, "Pre-Operation")]
+		[DataRow(30, 0, "Main-Operation")]
 		[DataRow(40, 0, "Post-Operation")]
 		[DataRow(40, 1, "Post-Operation, Async")]
+		[DataRow(10, 1, "Pre-Validation, Async")]
+		[DataRow(99, 0, "Unknown")]
 		[DataRow(40, null, "Post-Operation, Unknown mode")]
 		[DataRow(40, 2, "Post-Operation, Unknown mode")]
 		public async Task ExecuteAsync_StepLabel_UsesStageAndModeIndependently(int stage, int? mode, string expectedLabel)

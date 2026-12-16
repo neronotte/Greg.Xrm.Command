@@ -282,9 +282,15 @@ namespace Greg.Xrm.Command.Commands.Plugin
 
 			var entity = step.primaryobjecttypecode;
 			var stage = GetStageName(step.stage?.Value);
+			var mode = step.mode?.Value switch
+			{
+				0 => "",
+				1 => ", Async",
+				_ => ", Unknown mode"
+			};
 			var suffix = string.IsNullOrEmpty(entity) || entity == "none"
-				? $"{message} ({stage})"
-				: $"{message} of {entity} ({stage})";
+				? $"{message} ({stage}{mode})"
+				: $"{message} of {entity} ({stage}{mode})";
 
 			if (suffix.StartsWith(stepName, StringComparison.OrdinalIgnoreCase))
 				return suffix + " - ID:" + step.Id.ToString("n");
@@ -296,8 +302,8 @@ namespace Greg.Xrm.Command.Commands.Plugin
 		{
 			10 => "Pre-Validation",
 			20 => "Pre-Operation",
-			30 => "Post-Operation",
-			40 => "Post-Operation, Async",
+			30 => "Main-Operation",
+			40 => "Post-Operation",
 			_ => "Unknown"
 		};
 
