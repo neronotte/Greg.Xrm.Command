@@ -29,6 +29,7 @@ namespace Greg.Xrm.Command.Commands.Solution
 
 				var started = clock.Elapsed;
 				var timeout = TimeSpan.FromMinutes(command.MaxAsyncWaitTime);
+				Guid? selectedJobId = null;
 				TimeSpan Remaining() => timeout - (clock.Elapsed - started);
 
 				async Task<ImportJob> QueryAsync()
@@ -45,7 +46,9 @@ namespace Greg.Xrm.Command.Commands.Solution
 					ImportJob? job;
 					try
 					{
-						job = await importJobs.GetLatestAsync(crm, command.SolutionName, queryCancellation.Token, command.Skip).WaitAsync(queryCancellation.Token);
+						job = selectedJobId.HasValue
+							? await importJobs.GetByIdAsync(crm, selectedJobId.Value, queryCancellation.Token).WaitAsync(queryCancellation.Token)
+							: await importJobs.GetLatestAsync(crm, command.SolutionName, queryCancellation.Token, command.Skip).WaitAsync(queryCancellation.Token);
 					}
 					catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && queryCancellation.IsCancellationRequested)
 					{
@@ -61,6 +64,7 @@ namespace Greg.Xrm.Command.Commands.Solution
 					var progress = GetProgress(job);
 					if (!double.IsFinite(progress) || progress < 0 || progress > 100)
 						throw new InvalidDataException("The import job has no valid progress percentage (0-100).");
+					selectedJobId ??= job.Id;
 					return job;
 				}
 

@@ -14,6 +14,7 @@ namespace Greg.Xrm.Command.Commands.Solution
 	public class ProgressCommandExecutorTest
 	{
 		private static readonly DateTime Now = new(2026, 12, 18, 12, 10, 0, DateTimeKind.Utc);
+		private static readonly Guid JobId = Guid.NewGuid();
 		private OutputToMemory output = null!;
 		private Mock<IOrganizationServiceRepository> connections = null!;
 		private Mock<IOrganizationServiceAsync2> crm = null!;
@@ -61,7 +62,7 @@ namespace Greg.Xrm.Command.Commands.Solution
 
 		private ProgressCommandExecutor Executor() => new(output, connections.Object, jobs.Object, console, clock.Object);
 
-		private static ImportJob Job(double? progress = 50d, DateTime? completed = null, DateTime? started = null) => new(new Entity("importjob")
+		private static ImportJob Job(double? progress = 50d, DateTime? completed = null, DateTime? started = null) => new(new Entity("importjob", JobId)
 		{
 			["solutionname"] = "MySolution",
 			["startedon"] = started ?? Now.AddMinutes(-10),
@@ -69,7 +70,12 @@ namespace Greg.Xrm.Command.Commands.Solution
 			["completedon"] = completed,
 		});
 
-		private void SetupJob(ImportJob? job) => jobs.Setup(j => j.GetLatestAsync(crm.Object, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(job);
+		private void SetupJob(ImportJob? job)
+		{
+			jobs.Setup(j => j.GetLatestAsync(crm.Object, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(job);
+			if (job != null)
+				jobs.Setup(j => j.GetByIdAsync(crm.Object, job.Id, It.IsAny<CancellationToken>())).ReturnsAsync(job);
+		}
 
 		[TestMethod]
 		public async Task InstantShouldQueryOnceAndComputeEstimateInUtc()
@@ -159,9 +165,47 @@ namespace Greg.Xrm.Command.Commands.Solution
 		}
 
 		[TestMethod]
+		[DataRow(null, 0)]
+		[DataRow("MySolution", 0)]
+		[DataRow(null, 2)]
+		[DataRow("MySolution", 2)]
+		public async Task MonitoringShouldKeepSelectedJobWhenNewerImportsAppear(string? solutionName, int skip)
+		{
+			var selectedId = Guid.NewGuid();
+			Entity Snapshot(double progress) => new("importjob", selectedId)
+			{
+				["solutionname"] = "MySolution",
+				["startedon"] = Now.AddMinutes(-10),
+				["progress"] = progress,
+			};
+			var initial = Enumerable.Range(0, skip)
+				.Select(_ => new Entity("importjob", Guid.NewGuid()) { ["progress"] = 100d }).ToList();
+			initial.Add(Snapshot(25));
+			crm.SetupSequence(c => c.RetrieveMultipleAsync(It.IsAny<Microsoft.Xrm.Sdk.Query.QueryBase>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new EntityCollection(initial))
+				.ReturnsAsync(new EntityCollection(Enumerable.Range(0, skip + 1)
+					.Select(_ => new Entity("importjob", Guid.NewGuid()) { ["solutionname"] = "NewerImport", ["progress"] = 100d }).ToList()));
+			crm.SetupSequence(c => c.RetrieveAsync("importjob", selectedId, It.IsAny<Microsoft.Xrm.Sdk.Query.ColumnSet>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(Snapshot(50))
+				.ReturnsAsync(Snapshot(100));
+
+			var executor = new ProgressCommandExecutor(output, connections.Object, new ImportJob.Repository(), console, clock.Object);
+			var result = await executor.ExecuteAsync(new ProgressCommand { SolutionName = solutionName, Skip = skip }, CancellationToken.None);
+
+			Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
+			Assert.AreEqual("MySolution", result["SolutionName"]);
+			Assert.AreEqual(100d, result["Progress"]);
+			Assert.AreEqual(2, delays.Count);
+			StringAssert.Contains(rendered.ToString(), "]  50%");
+			Assert.IsFalse(rendered.ToString().Contains("NewerImport", StringComparison.Ordinal));
+			crm.Verify(c => c.RetrieveMultipleAsync(It.IsAny<Microsoft.Xrm.Sdk.Query.QueryBase>(), It.IsAny<CancellationToken>()), Times.Once);
+			crm.Verify(c => c.RetrieveAsync("importjob", selectedId, It.IsAny<Microsoft.Xrm.Sdk.Query.ColumnSet>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+		}
+
+		[TestMethod]
 		[DataRow(false)]
 		[DataRow(true)]
-		public async Task MonitoringShouldRepeatSameQueryEveryFiveSecondsAndRenderFinalState(bool interactive)
+		public async Task MonitoringShouldPollSelectedIdEveryFiveSecondsAndRenderFinalState(bool interactive)
 		{
 			if (interactive)
 			{
@@ -174,15 +218,16 @@ namespace Greg.Xrm.Command.Commands.Solution
 				});
 				console.Profile.Width = 120;
 			}
-			jobs.SetupSequence(j => j.GetLatestAsync(crm.Object, "MySolution", It.IsAny<CancellationToken>()))
-				.ReturnsAsync(Job(25))
+			jobs.Setup(j => j.GetLatestAsync(crm.Object, "MySolution", It.IsAny<CancellationToken>())).ReturnsAsync(Job(25));
+			jobs.SetupSequence(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()))
 				.ReturnsAsync(Job(50))
 				.ReturnsAsync(Job(100, Now.AddSeconds(10)));
 			var result = await Executor().ExecuteAsync(new ProgressCommand { SolutionName = "MySolution", Utc = true }, CancellationToken.None);
 			Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
 			Assert.AreEqual(100d, result["Progress"]);
 			CollectionAssert.AreEqual(new[] { TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5) }, delays);
-			jobs.Verify(j => j.GetLatestAsync(crm.Object, "MySolution", It.IsAny<CancellationToken>()), Times.Exactly(3));
+			jobs.Verify(j => j.GetLatestAsync(crm.Object, "MySolution", It.IsAny<CancellationToken>()), Times.Once);
+			jobs.Verify(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()), Times.Exactly(2));
 			StringAssert.Contains(rendered.ToString(), "]  25%");
 			StringAssert.Contains(rendered.ToString(), "]  50%");
 			Assert.IsFalse(rendered.ToString().Contains("Progress:", StringComparison.Ordinal));
@@ -229,7 +274,8 @@ namespace Greg.Xrm.Command.Commands.Solution
 			Assert.AreEqual(TimeSpan.FromMinutes(minutes), elapsed);
 			Assert.AreEqual(minutes * 12, delays.Count);
 			Assert.IsTrue(delays.All(d => d == TimeSpan.FromSeconds(5)));
-			jobs.Verify(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()), Times.Exactly(minutes * 12));
+			jobs.Verify(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()), Times.Once);
+			jobs.Verify(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()), Times.Exactly(minutes * 12 - 1));
 			StringAssert.Contains(output.ToString(), "The Dataverse import has not been cancelled");
 		}
 
@@ -238,6 +284,8 @@ namespace Greg.Xrm.Command.Commands.Solution
 		{
 			jobs.Setup(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()))
 				.Returns(() => { elapsed += TimeSpan.FromSeconds(2); return Task.FromResult<ImportJob?>(Job()); });
+			jobs.Setup(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()))
+				.Returns(() => { elapsed += TimeSpan.FromSeconds(2); return Task.FromResult(Job()); });
 			var result = await Executor().ExecuteAsync(new ProgressCommand { MaxAsyncWaitTime = 1 }, CancellationToken.None);
 			Assert.IsFalse(result.IsSuccess);
 			Assert.AreEqual(TimeSpan.FromMinutes(1), elapsed);
@@ -282,6 +330,22 @@ namespace Greg.Xrm.Command.Commands.Solution
 			Assert.IsFalse(result.IsSuccess);
 			StringAssert.Contains(result.ErrorMessage, "Access denied");
 			StringAssert.Contains(output.ToString(), "Access denied");
+		}
+
+		[TestMethod]
+		public async Task MissingSelectedJobShouldFailWithoutSelectingAnotherImport()
+		{
+			SetupJob(Job());
+			jobs.Setup(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()))
+				.ThrowsAsync(new FaultException<OrganizationServiceFault>(new OrganizationServiceFault(), "Selected import no longer exists"));
+
+			var result = await Executor().ExecuteAsync(new ProgressCommand(), CancellationToken.None);
+
+			Assert.IsFalse(result.IsSuccess);
+			StringAssert.Contains(result.ErrorMessage, "Selected import no longer exists");
+			jobs.Verify(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()), Times.Once);
+			jobs.Verify(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()), Times.Once);
+			Assert.AreEqual(1, delays.Count);
 		}
 
 		[TestMethod]
@@ -350,9 +414,9 @@ namespace Greg.Xrm.Command.Commands.Solution
 		[TestMethod]
 		public async Task MonitoringShouldStopOnFailureAndShowErrorInsteadOfEstimate()
 		{
-			jobs.SetupSequence(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()))
-				.ReturnsAsync(Job(25))
-				.ReturnsAsync(new ImportJob(new Entity("importjob")
+			jobs.Setup(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>())).ReturnsAsync(Job(25));
+			jobs.Setup(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new ImportJob(new Entity("importjob", JobId)
 				{
 					["progress"] = 60d,
 					["completedon"] = Now,
@@ -365,7 +429,8 @@ namespace Greg.Xrm.Command.Commands.Solution
 			Assert.IsFalse(output.ToString().Contains("Import stopped", StringComparison.Ordinal));
 			StringAssert.Contains(rendered.ToString(), "]  60%");
 			Assert.AreEqual(1, delays.Count);
-			jobs.Verify(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+			jobs.Verify(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()), Times.Once);
+			jobs.Verify(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()), Times.Once);
 		}
 
 		[TestMethod]
@@ -438,17 +503,17 @@ namespace Greg.Xrm.Command.Commands.Solution
 		[DataRow(false, "MySolution")]
 		[DataRow(true, null)]
 		[DataRow(false, null)]
-		public async Task SkipShouldBePassedToEveryQuery(bool instant, string? solutionName)
+		public async Task SkipShouldApplyOnlyToInitialSelection(bool instant, string? solutionName)
 		{
-			jobs.SetupSequence(j => j.GetLatestAsync(crm.Object, solutionName, It.IsAny<CancellationToken>(), 2))
-				.ReturnsAsync(Job(50))
-				.ReturnsAsync(Job(100, Now.AddSeconds(5)));
+			jobs.Setup(j => j.GetLatestAsync(crm.Object, solutionName, It.IsAny<CancellationToken>(), 2)).ReturnsAsync(Job(50));
+			jobs.Setup(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>())).ReturnsAsync(Job(100, Now.AddSeconds(5)));
 
 			var result = await Executor().ExecuteAsync(new ProgressCommand { SolutionName = solutionName, Skip = 2, Instant = instant }, CancellationToken.None);
 
 			Assert.IsTrue(result.IsSuccess, result.ErrorMessage);
 			Assert.AreEqual(instant ? 50d : 100d, result["Progress"]);
-			jobs.Verify(j => j.GetLatestAsync(crm.Object, solutionName, It.IsAny<CancellationToken>(), 2), Times.Exactly(instant ? 1 : 2));
+			jobs.Verify(j => j.GetLatestAsync(crm.Object, solutionName, It.IsAny<CancellationToken>(), 2), Times.Once);
+			jobs.Verify(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>()), Times.Exactly(instant ? 0 : 1));
 			Assert.AreEqual(instant ? 0 : 1, delays.Count);
 		}
 
@@ -473,9 +538,10 @@ namespace Greg.Xrm.Command.Commands.Solution
 			if (completed)
 				SetupJob(Job(100, Now.AddMinutes(-2)));
 			else
-				jobs.SetupSequence(j => j.GetLatestAsync(crm.Object, null, It.IsAny<CancellationToken>()))
-					.ReturnsAsync(Job(50))
-					.ReturnsAsync(Job(100, Now.AddSeconds(5)));
+			{
+				SetupJob(Job(50));
+				jobs.Setup(j => j.GetByIdAsync(crm.Object, JobId, It.IsAny<CancellationToken>())).ReturnsAsync(Job(100, Now.AddSeconds(5)));
+			}
 
 			var result = await Executor().ExecuteAsync(new ProgressCommand { Instant = instant }, CancellationToken.None);
 			var text = output.ToString() + rendered.ToString();

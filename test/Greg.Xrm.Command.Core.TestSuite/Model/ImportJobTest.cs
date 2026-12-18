@@ -188,6 +188,47 @@ namespace Greg.Xrm.Command.Model
 		}
 
 		[TestMethod]
+		[DataRow(50d, false)]
+		[DataRow(100d, true)]
+		[DataRow(75d, true)]
+		public async Task RepositoryShouldRetrieveSelectedIdAndLoadXmlOnlyOnFailure(double progress, bool completed)
+		{
+			var crm = new Mock<IOrganizationServiceAsync2>(MockBehavior.Strict);
+			var id = Guid.NewGuid();
+			using var cancellation = new CancellationTokenSource();
+			ColumnSet? columns = null;
+			var started = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
+			crm.Setup(c => c.RetrieveAsync("importjob", id, It.Is<ColumnSet>(set => !set.Columns.Contains("data")), cancellation.Token))
+				.Callback<string, Guid, ColumnSet, CancellationToken>((_, _, set, _) => columns = set)
+				.ReturnsAsync(new Entity("importjob", id)
+				{
+					["solutionname"] = "SelectedSolution",
+					["startedon"] = started,
+					["completedon"] = completed ? started.AddMinutes(2) : null,
+					["progress"] = progress,
+				});
+			var failed = completed && progress < 100;
+			if (failed)
+				crm.Setup(c => c.RetrieveAsync("importjob", id, It.Is<ColumnSet>(set => set.Columns.Count == 1 && set.Columns[0] == "data"), cancellation.Token))
+					.ReturnsAsync(new Entity("importjob", id) { ["data"] = "<log>Selected failure</log>" });
+
+			var job = await new ImportJob.Repository().GetByIdAsync(crm.Object, id, cancellation.Token);
+
+			Assert.IsNotNull(columns);
+			CollectionAssert.AreEquivalent(new[] { "solutionname", "progress", "startedon", "completedon" }, columns.Columns.ToArray());
+			Assert.AreEqual(id, job.Id);
+			Assert.AreEqual("SelectedSolution", job.solutionname);
+			Assert.AreEqual(progress, job.progress);
+			Assert.AreEqual(started, job.startedon);
+			Assert.AreEqual(completed ? started.AddMinutes(2) : (DateTime?)null, job.completedon);
+			Assert.AreEqual(failed, job.HasFailed);
+			Assert.AreEqual(failed ? "<log>Selected failure</log>" : null, job.data);
+			crm.Verify(c => c.RetrieveAsync("importjob", id, It.IsAny<ColumnSet>(), cancellation.Token), Times.Exactly(failed ? 2 : 1));
+			crm.Verify(c => c.RetrieveMultipleAsync(It.IsAny<QueryBase>(), It.IsAny<CancellationToken>()), Times.Never);
+			crm.VerifyAll();
+		}
+
+		[TestMethod]
 		public async Task RepositoryShouldReturnNullForEmptyHistory()
 		{
 			var crm = new Mock<IOrganizationServiceAsync2>(MockBehavior.Strict);

@@ -50,6 +50,17 @@ namespace Greg.Xrm.Command.Model
 					query.PageInfo.PagingCookie = result.PagingCookie;
 				}
 
+				return await ReadJobAsync(crm, entity, cancellationToken);
+			}
+
+			public async Task<ImportJob> GetByIdAsync(IOrganizationServiceAsync2 crm, Guid id, CancellationToken cancellationToken)
+			{
+				var entity = await crm.RetrieveAsync("importjob", id, new ColumnSet("solutionname", "progress", "startedon", "completedon"), cancellationToken);
+				return await ReadJobAsync(crm, entity, cancellationToken);
+			}
+
+			private static async Task<ImportJob> ReadJobAsync(IOrganizationServiceAsync2 crm, Entity entity, CancellationToken cancellationToken)
+			{
 				var job = new ImportJob(entity);
 				if (job.HasFailed)
 				{
