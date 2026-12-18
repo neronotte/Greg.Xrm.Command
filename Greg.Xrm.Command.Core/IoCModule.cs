@@ -35,6 +35,9 @@ namespace Greg.Xrm.Command
 			builder.RegisterType<WebResource.Repository>().As<IWebResourceRepository>();
 			builder.RegisterType<Solution.Repository>().As<ISolutionRepository>();
 			builder.RegisterType<SolutionComponent.Repository>().As<ISolutionComponentRepository>();
+			builder.RegisterType<ImportJob.Repository>().As<IImportJobRepository>();
+			builder.RegisterType<SolutionHistory.Repository>().As<ISolutionHistoryRepository>();
+			builder.RegisterType<AsyncClock>().As<IAsyncClock>();
 			builder.RegisterType<EnvironmentVariableRepository>().As<IEnvironmentVariableRepository>();
 			builder.RegisterType<JsTemplateManager>().As<IJsTemplateManager>();
 			builder.RegisterType<IconFinder>().As<IIconFinder>();
