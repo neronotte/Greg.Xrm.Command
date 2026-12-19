@@ -36,7 +36,7 @@ namespace Greg.Xrm.Command.Commands.Solution
 			writer.WriteParagraph("Show the next page of history for a solution:");
 			writer.WriteCodeBlock("pacx solution history --solution MySolution --skip 50 --take 50", "Powershell");
 			writer.WriteParagraph("Export history as CSV or JSON without the PACX banner:");
-			writer.WriteCodeBlock("pacx solution history --take 100 --format CSV --nologo\npacx solution history list -s MySolution -f Json --nologo", "Powershell");
+			writer.WriteCodeBlock("pacx solution history --take 100 --format CSV --nologo\npacx solution history -s MySolution -f Json --nologo", "Powershell");
 			writer.WriteParagraph("History is retrieved from the public msdyn_solutionhistory table, not the restricted solutionhistorydata API. Columns match the maker portal: Name, Start time, End time, Version, Publisher name, Operation, Suboperation, Result and Error code. Timestamps use local time with an explicit UTC offset. Records are ordered by start time descending; skip/take apply after the solution filter. Empty pages produce an empty JSON array or CSV headers only. CSV values that could be interpreted as spreadsheet formulas are escaped with an apostrophe.");
 		}
 	}

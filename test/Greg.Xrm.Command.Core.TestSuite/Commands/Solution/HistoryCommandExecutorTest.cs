@@ -7,11 +7,13 @@ using Greg.Xrm.Command.Services.Connection;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Newtonsoft.Json.Linq;
+using ListCommand = Greg.Xrm.Command.Commands.Solution.HistoryCommand;
+using ListCommandExecutor = Greg.Xrm.Command.Commands.Solution.HistoryCommandExecutor;
 
-namespace Greg.Xrm.Command.Commands.Solution.History
+namespace Greg.Xrm.Command.Commands.SolutionTests
 {
 	[TestClass]
-	public class ListCommandExecutorTest
+	public class HistoryCommandExecutorTest
 	{
 		private static readonly DateTime Start = new(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
 		private OutputToMemory output = null!;

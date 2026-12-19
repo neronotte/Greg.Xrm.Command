@@ -51,10 +51,10 @@ namespace Greg.Xrm.Command.Commands.Solution
 						result["Skip"] = command.Skip;
 						result["Take"] = command.Take;
 						return result;
-					case ListCommand.OutputFormat.CSV:
+					case HistoryCommand.OutputFormat.CSV:
 						output.WriteRawLine(ToCsv(rows));
 						break;
-					case ListCommand.OutputFormat.Json:
+					case HistoryCommand.OutputFormat.Json:
 						output.WriteRawLine(JsonConvert.SerializeObject(rows, Formatting.Indented));
 						break;
 					default:

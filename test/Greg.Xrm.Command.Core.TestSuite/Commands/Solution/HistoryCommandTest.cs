@@ -2,16 +2,17 @@ using System.ComponentModel.DataAnnotations;
 using Greg.Xrm.Command.Parsing;
 using Greg.Xrm.Command.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using ListCommand = Greg.Xrm.Command.Commands.Solution.HistoryCommand;
 
-namespace Greg.Xrm.Command.Commands.Solution.History
+namespace Greg.Xrm.Command.Commands.SolutionTests
 {
 	[TestClass]
-	public class ListCommandTest
+	public class HistoryCommandTest
 	{
 		[TestMethod]
 		public void DefaultsShouldShowFirstFiftyEventsAsTable()
 		{
-			var command = Utility.TestParseCommand<ListCommand>("solution", "history", "list");
+			var command = Utility.TestParseCommand<ListCommand>("solution", "history");
 			Assert.IsNull(command.SolutionName);
 			Assert.AreEqual(0, command.Skip);
 			Assert.AreEqual(50, command.Take);
@@ -23,7 +24,7 @@ namespace Greg.Xrm.Command.Commands.Solution.History
 		[DataRow("-s", "-skip", "-t", "-f")]
 		public void LongAndShortOptionsShouldParse(string solution, string skip, string take, string format)
 		{
-			var command = Utility.TestParseCommand<ListCommand>("solution", "history", "list", solution, "MySolution", skip, "25", take, "10", format, "CSV");
+			var command = Utility.TestParseCommand<ListCommand>("solution", "history", solution, "MySolution", skip, "25", take, "10", format, "CSV");
 			Assert.AreEqual("MySolution", command.SolutionName);
 			Assert.AreEqual(25, command.Skip);
 			Assert.AreEqual(10, command.Take);
@@ -36,7 +37,7 @@ namespace Greg.Xrm.Command.Commands.Solution.History
 		[DataRow("Json", ListCommand.OutputFormat.Json)]
 		public void FormatShouldBeCaseInsensitive(string input, ListCommand.OutputFormat expected)
 		{
-			var command = Utility.TestParseCommand<ListCommand>("solution", "history", "list", "--format", input);
+			var command = Utility.TestParseCommand<ListCommand>("solution", "history", "--format", input);
 			Assert.AreEqual(expected, command.Format);
 		}
 
@@ -54,15 +55,12 @@ namespace Greg.Xrm.Command.Commands.Solution.History
 		}
 
 		[TestMethod]
-		public void HistoryNamespaceHelperShouldBeDiscovered()
+		public void HistoryCommandShouldBeDiscovered()
 		{
 			var registry = new CommandRegistry(NullLogger<CommandRegistry>.Instance, new OutputToMemory(), new Storage());
 			registry.InitializeFromAssembly(typeof(ListCommand).Assembly);
 			var solution = registry.Tree.Single(node => node.Verb == "solution");
-			var history = solution.Children.Single(node => node.Verb == "history");
-			Assert.IsNotNull(history);
-			Assert.AreEqual("Commands to inspect Dataverse solution history", history.Help);
-			Assert.IsTrue(history.Children.Any(node => node.Verb == "list"));
+			Assert.IsTrue(solution.Children.Any(node => node.Verb == "history"));
 		}
 	}
 }
