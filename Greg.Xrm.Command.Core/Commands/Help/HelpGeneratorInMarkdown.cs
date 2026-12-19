@@ -64,7 +64,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			writer.WriteParagraph("PACX is a command line tool to interact with Dynamics 365 and Power Platform environments. It can be used to automate tasks that would otherwise require a lot of manual work. It can be also used to perform tasks that are not yet available in the official Dataverse/Power Platform user interface.");
 
 
-			var rootNamespaces = this.commandTree.Where(x => x.Command is null && ShouldIncludeNode(x) && !x.IsHidden).ToList();
+			var rootNamespaces = this.commandTree.Where(x => !ShouldRenderCommand(x) && ShouldIncludeNode(x) && !x.IsHidden).ToList();
 
 			writer.WriteParagraph($"It contains more than 100 commands, which are organized in a hierarchical structure (**namespaces** or **command groups**). There are **{rootNamespaces.Count} root namespaces**.");
 
@@ -100,7 +100,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			if (!ShouldIncludeNode(node) || node.IsHidden) return;
 
 			var indentString = indent == 0 ? string.Empty : new string(' ', indent * 2);
-			if (node.Command is not null)
+			if (node.Command is { } command && ShouldRenderCommand(node))
 			{
 				writer.Write(indentString)
 						.Write("- [")
@@ -113,7 +113,7 @@ namespace Greg.Xrm.Command.Commands.Help
 						.Write(node.ToString().Replace(' ', '-'))
 						.WriteLine(")");
 
-				CreateCommand(directory, assemblyName, node.Command);
+				CreateCommand(directory, assemblyName, command);
 			}
 			else
 			{
@@ -198,7 +198,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			{
 				node.WriteNamespaceHelp(writer);
 
-				var childNamespaces = node.Children.Where(x => x.Command is null && ShouldIncludeNode(x)).ToList();
+				var childNamespaces = node.Children.Where(x => !ShouldRenderCommand(x) && ShouldIncludeNode(x)).ToList();
 				if (childNamespaces.Count > 0)
 				{
 					writer.WriteTitle2("Command Groups");
@@ -211,7 +211,7 @@ namespace Greg.Xrm.Command.Commands.Help
 					writer.WriteLine();
 				}
 
-				var childCommands = node.Children.Where(x => x.Command is not null && ShouldIncludeNode(x)).ToList();
+				var childCommands = node.Children.Where(ShouldRenderCommand).ToList();
 				if (childCommands.Count > 0)
 				{
 					writer.WriteTitle2("Commands");
@@ -240,10 +240,12 @@ namespace Greg.Xrm.Command.Commands.Help
 			if (!this.excludeTools)
 				return true;
 
-			if (node.Command is not null)
-				return node.Command.PluginName is null;
+			return ShouldRenderCommand(node) || node.Children.Any(ShouldIncludeNode);
+		}
 
-			return node.Children.Any(ShouldIncludeNode);
+		private bool ShouldRenderCommand(VerbNode node)
+		{
+			return node.Command is not null && (!this.excludeTools || node.Command.PluginName is null);
 		}
 
 		private static string GetValuesFor(OptionDefinition option)

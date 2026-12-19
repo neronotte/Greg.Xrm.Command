@@ -25,6 +25,46 @@ public class HelpGeneratorInMarkdownTest
 		StringAssert.Contains(sidebar, "ai-translator translate");
 	}
 
+	[TestMethod]
+	public async Task ExportWithExcludeToolsRetainsCoreCommandsBelowExcludedToolCommand()
+	{
+		var exportPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+		var externalToolCommand = CreateCommandDefinition(typeof(ExternalToolTableCommand), "ExternalTool");
+		var coreCommand = CreateCommandDefinition(typeof(CoreTableCreateCommand), pluginName: null);
+		var coreStatusCommand = CreateCommandDefinition(typeof(CoreStatusCommand), pluginName: null);
+		var table = new VerbNode("table") { Command = externalToolCommand };
+		table.Children.Add(new VerbNode("create", table) { Command = coreCommand });
+		var aiTranslator = new VerbNode("ai-translator");
+		aiTranslator.Children.Add(new VerbNode("status", aiTranslator) { Command = coreStatusCommand });
+		var options = new Dictionary<string, string>
+		{
+			["--export"] = exportPath,
+			["--exclude-tools"] = string.Empty
+		};
+
+		try
+		{
+			var command = new HelpCommand([externalToolCommand, coreCommand, coreStatusCommand], [table, aiTranslator], options);
+			var executor = new HelpCommandExecutor(new OutputToMemory());
+			await executor.ExecuteAsync(command, CancellationToken.None);
+
+			var assemblyName = Assembly.GetEntryAssembly()?.GetName().Name ?? string.Empty;
+			var sidebar = File.ReadAllText(Path.Combine(exportPath, "_Sidebar.md"));
+			var tablePagePath = Path.Combine(exportPath, $"{assemblyName}-table.md");
+
+			StringAssert.Contains(sidebar, "table create");
+			Assert.IsTrue(File.Exists(tablePagePath), "The table namespace page should be generated for its core child command.");
+			var tablePage = File.ReadAllText(tablePagePath);
+			StringAssert.Contains(tablePage, "Core table create command");
+			Assert.IsFalse(tablePage.Contains("External tool table command", StringComparison.Ordinal));
+		}
+		finally
+		{
+			if (Directory.Exists(exportPath))
+				Directory.Delete(exportPath, recursive: true);
+		}
+	}
+
 	private static async Task<string> GenerateExport(bool excludeTools)
 	{
 		var exportPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -63,4 +103,10 @@ public class HelpGeneratorInMarkdownTest
 
 	[Command("ai-translator", "translate", HelpText = "Plugin translate command")]
 	public class ExternalToolTranslateCommand;
+
+	[Command("table", HelpText = "External tool table command")]
+	public class ExternalToolTableCommand;
+
+	[Command("table", "create", HelpText = "Core table create command")]
+	public class CoreTableCreateCommand;
 }
