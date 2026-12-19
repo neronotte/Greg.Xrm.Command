@@ -26,6 +26,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			this.CommandTree = commandTree;
 			this.ExportHelp = options.ContainsKey("--export");
 			this.ExportHelpPath = this.ExportHelp ? options["--export"] : string.Empty;
+			this.ExcludeTools = options.ContainsKey("--exclude-tools");
 			this.LastMatchingVerb = null;
 		}
 
@@ -38,6 +39,8 @@ namespace Greg.Xrm.Command.Commands.Help
 		public bool ExportHelp { get; }
 
 		public string ExportHelpPath { get; }
+
+		public bool ExcludeTools { get; }
 
 		public IReadOnlyList<CommandDefinition> CommandList { get; } = new List<CommandDefinition>();
 

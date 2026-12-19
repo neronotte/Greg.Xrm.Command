@@ -12,7 +12,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			{
 				output.WriteLine("Generating help files...");
 
-				var generator = new HelpGeneratorInMarkdown(output, command.CommandTree, command.ExportHelpPath);
+				var generator = new HelpGeneratorInMarkdown(output, command.CommandTree, command.ExportHelpPath, command.ExcludeTools);
 				generator.GenerateMarkdownHelp();
 
 				return Task.FromResult(CommandResult.Success());
