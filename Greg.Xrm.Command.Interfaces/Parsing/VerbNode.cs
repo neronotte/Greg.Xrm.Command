@@ -37,6 +37,11 @@ namespace Greg.Xrm.Command.Parsing
 		public string Help => this.helper.GetHelp();
 
 		/// <summary>
+		/// Gets whether the namespace helper explicitly hides this node and its descendants.
+		/// </summary>
+		public bool IsNamespaceHidden => this.helper.Hidden;
+
+		/// <summary>
 		/// Gets the list of children of the current verb.
 		/// </summary>
 		public List<VerbNode> Children { get; } = new List<VerbNode>();
