@@ -2,10 +2,10 @@ using System.ComponentModel.DataAnnotations;
 using Greg.Xrm.Command.Parsing;
 using Greg.Xrm.Command.Services;
 
-namespace Greg.Xrm.Command.Commands.Solution.History
+namespace Greg.Xrm.Command.Commands.Solution
 {
-	[Command("solution", "history", "list", HelpText = "Lists solution history events, including imports, exports and uninstalls, newest first.")]
-	public class ListCommand : ICanProvideUsageExample
+	[Command("solution", "history", HelpText = "Lists solution history events, including imports, exports and uninstalls, newest first.")]
+	public class HistoryCommand : ICanProvideUsageExample
 	{
 		[Option("solution", "s", Order = 1, HelpText = "Solution name to filter by. If omitted, includes all solutions, not the configured default solution.")]
 		public string? SolutionName { get; set; }

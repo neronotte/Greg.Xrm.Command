@@ -8,21 +8,21 @@ using Greg.Xrm.Command.Services.Output;
 using Microsoft.Xrm.Sdk;
 using Newtonsoft.Json;
 
-namespace Greg.Xrm.Command.Commands.Solution.History
+namespace Greg.Xrm.Command.Commands.Solution
 {
-	public class ListCommandExecutor(
+	public class HistoryCommandExecutor(
 		IOutput output,
 		IOrganizationServiceRepository connections,
-		ISolutionHistoryRepository history) : ICommandExecutor<ListCommand>
+		ISolutionHistoryRepository history) : ICommandExecutor<HistoryCommand>
 	{
 		private static readonly string[] Headers = ["Name", "Start time", "End time", "Version", "Publisher name", "Operation", "Suboperation", "Result", "Error code"];
 
-		public async Task<CommandResult> ExecuteAsync(ListCommand command, CancellationToken cancellationToken)
+		public async Task<CommandResult> ExecuteAsync(HistoryCommand command, CancellationToken cancellationToken)
 		{
 			try
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				var table = command.Format == ListCommand.OutputFormat.Table;
+				var table = command.Format == HistoryCommand.OutputFormat.Table;
 				if (table) output.Write("Connecting to the current dataverse environment...");
 				var crm = await connections.GetCurrentConnectionAsync();
 				if (table) output.WriteLine("Done", ConsoleColor.Green);
@@ -34,7 +34,7 @@ namespace Greg.Xrm.Command.Commands.Solution.History
 
 				switch (command.Format)
 				{
-					case ListCommand.OutputFormat.Table:
+					case HistoryCommand.OutputFormat.Table:
 						output.WriteLine();
 						if (rows.Length == 0)
 							output.WriteLine("No solution history records found for the requested filter and page.");
@@ -74,16 +74,34 @@ namespace Greg.Xrm.Command.Commands.Solution.History
 			item.solutionname, LocalTime(item.starttime), LocalTime(item.endtime), item.solutionversion, item.publishername,
 			item.OperationLabel ?? (item.operation?.Value switch
 			{
-				0 => "Import", 1 => "Uninstall", 2 => "Export", 3 => "Publish", 4 => "PublishAll",
-				5 => "LanguageProvision", 6 => "ImportTranslation", 7 => "RibbonMetadataGeneration",
-				8 => "WorkflowSetState", 9 => "None", 10 => "ExportLite", 11 => "UpdatingMissingPackages",
-				null => "Unknown", var value => $"Unknown ({value})",
+				0 => "Import",
+				1 => "Uninstall",
+				2 => "Export",
+				3 => "Publish",
+				4 => "PublishAll",
+				5 => "LanguageProvision",
+				6 => "ImportTranslation",
+				7 => "RibbonMetadataGeneration",
+				8 => "WorkflowSetState",
+				9 => "None",
+				10 => "ExportLite",
+				11 => "UpdatingMissingPackages",
+				null => "Unknown",
+				var value => $"Unknown ({value})",
 			}),
 			item.SuboperationLabel ?? (item.suboperation?.Value switch
 			{
-				0 => "None", 1 => "New", 2 => "Upgrade", 3 => "Update", 4 => "Delete", 5 => "InlineUpgrade",
-				6 => "WaitingForMissingPackages", 7 => "InstalledMissingPackages", 8 => "FailedInstallingMissingPackages",
-				null => "Unknown", var value => $"Unknown ({value})",
+				0 => "None",
+				1 => "New",
+				2 => "Upgrade",
+				3 => "Update",
+				4 => "Delete",
+				5 => "InlineUpgrade",
+				6 => "WaitingForMissingPackages",
+				7 => "InstalledMissingPackages",
+				8 => "FailedInstallingMissingPackages",
+				null => "Unknown",
+				var value => $"Unknown ({value})",
 			}),
 			item.status?.Value switch
 			{
