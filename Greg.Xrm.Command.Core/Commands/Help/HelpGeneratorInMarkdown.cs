@@ -9,16 +9,27 @@ namespace Greg.Xrm.Command.Commands.Help
 	{
 		private readonly IOutput output;
 		private readonly IReadOnlyList<VerbNode> commandTree;
+		private readonly bool excludeTools;
 		private string exportHelpPath;
 
 		public HelpGeneratorInMarkdown(
 			IOutput output,
 			IReadOnlyList<VerbNode> commandTree,
 			string exportHelpPath)
+			: this(output, commandTree, exportHelpPath, false)
+		{
+		}
+
+		public HelpGeneratorInMarkdown(
+			IOutput output,
+			IReadOnlyList<VerbNode> commandTree,
+			string exportHelpPath,
+			bool excludeTools)
 		{
 			this.output = output;
 			this.commandTree = commandTree;
 			this.exportHelpPath = exportHelpPath;
+			this.excludeTools = excludeTools;
 		}
 
 
@@ -53,7 +64,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			writer.WriteParagraph("PACX is a command line tool to interact with Dynamics 365 and Power Platform environments. It can be used to automate tasks that would otherwise require a lot of manual work. It can be also used to perform tasks that are not yet available in the official Dataverse/Power Platform user interface.");
 
 
-			var rootNamespaces = this.commandTree.Where(x => x.Command is null && !x.IsHidden).ToList();
+			var rootNamespaces = this.commandTree.Where(x => !ShouldRenderCommand(x) && ShouldIncludeNode(x)).ToList();
 
 			writer.WriteParagraph($"It contains more than 100 commands, which are organized in a hierarchical structure (**namespaces** or **command groups**). There are **{rootNamespaces.Count} root namespaces**.");
 
@@ -76,7 +87,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			{
 				writer.WriteTitle3("Command list");
 
-				foreach (var node in this.commandTree.OrderBy(x => x.Verb))
+				foreach (var node in this.commandTree.Where(ShouldIncludeNode).OrderBy(x => x.Verb))
 				{
 					WriteNode(writer, directory, assemblyName, node, 0);
 				}
@@ -86,10 +97,10 @@ namespace Greg.Xrm.Command.Commands.Help
 
 		private void WriteNode(MarkdownWriter writer, DirectoryInfo directory, string assemblyName, VerbNode node, int indent)
 		{
-			if (node.IsHidden) return;
+			if (!ShouldIncludeNode(node)) return;
 
 			var indentString = indent == 0 ? string.Empty : new string(' ', indent * 2);
-			if (node.Command is not null)
+			if (node.Command is { } command && ShouldRenderCommand(node))
 			{
 				writer.Write(indentString)
 						.Write("- [")
@@ -102,7 +113,7 @@ namespace Greg.Xrm.Command.Commands.Help
 						.Write(node.ToString().Replace(' ', '-'))
 						.WriteLine(")");
 
-				CreateCommand(directory, assemblyName, node.Command);
+				CreateCommand(directory, assemblyName, command);
 			}
 			else
 			{
@@ -187,7 +198,7 @@ namespace Greg.Xrm.Command.Commands.Help
 			{
 				node.WriteNamespaceHelp(writer);
 
-				var childNamespaces = node.Children.Where(x => x.Command is null).ToList();
+				var childNamespaces = node.Children.Where(x => !ShouldRenderCommand(x) && ShouldIncludeNode(x)).ToList();
 				if (childNamespaces.Count > 0)
 				{
 					writer.WriteTitle2("Command Groups");
@@ -200,7 +211,7 @@ namespace Greg.Xrm.Command.Commands.Help
 					writer.WriteLine();
 				}
 
-				var childCommands = node.Children.Where(x => x.Command is not null).ToList();
+				var childCommands = node.Children.Where(x => ShouldRenderCommand(x) && ShouldIncludeNode(x)).ToList();
 				if (childCommands.Count > 0)
 				{
 					writer.WriteTitle2("Commands");
@@ -222,6 +233,20 @@ namespace Greg.Xrm.Command.Commands.Help
 				return v;
 
 			return v.Replace("\n", " ").Replace("\r", " ").Replace("  ", " ");
+		}
+
+		private bool ShouldIncludeNode(VerbNode node)
+		{
+			if (node.IsNamespaceHidden)
+				return false;
+
+			return ShouldRenderCommand(node) || node.Children.Any(ShouldIncludeNode);
+		}
+
+		private bool ShouldRenderCommand(VerbNode node)
+		{
+			return node.Command is { Hidden: false } command
+				&& (!this.excludeTools || command.PluginName is null);
 		}
 
 		private static string GetValuesFor(OptionDefinition option)
